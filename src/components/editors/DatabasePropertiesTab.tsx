@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Check,
   Loader2,
+  ExternalLink,
 } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useAppStore } from "../../store/useAppStore";
@@ -76,6 +77,10 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
     schemas,
     refreshSchema,
     openInstallExtensionsModal,
+    openCreateRoleModal,
+    openCreateTablespaceModal,
+    openCreateEventTriggerModal,
+    openRoleTab,
     setStatusMessage,
   } = useAppStore();
 
@@ -86,6 +91,13 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
     tab.initialDbSection ?? "extensions"
   );
   const [selectedExtName, setSelectedExtName] = useState<string | null>(null);
+  const [selectedRoleName, setSelectedRoleName] = useState<string | null>(null);
+  const [selectedTablespaceName, setSelectedTablespaceName] = useState<
+    string | null
+  >(null);
+  const [selectedEventTriggerName, setSelectedEventTriggerName] = useState<
+    string | null
+  >(null);
   const [refreshing, setRefreshing] = useState(false);
   const [dropping, setDropping] = useState(false);
 
@@ -115,6 +127,63 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
     } catch (err) {
       setStatusMessage(
         `Failed to drop "${selectedExtName}": ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setDropping(false);
+    }
+  };
+
+  const handleDropSelectedRole = async () => {
+    if (!selectedRoleName) return;
+    setDropping(true);
+    try {
+      await api.dropRole(tab.connectionId, selectedRoleName);
+      setStatusMessage(`Dropped role "${selectedRoleName}"`);
+      setSelectedRoleName(null);
+      await refreshSchema(tab.connectionId);
+    } catch (err) {
+      setStatusMessage(
+        `Failed to drop role "${selectedRoleName}": ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setDropping(false);
+    }
+  };
+
+  const handleDropSelectedTablespace = async () => {
+    if (!selectedTablespaceName) return;
+    setDropping(true);
+    try {
+      await api.dropTablespace(tab.connectionId, selectedTablespaceName);
+      setStatusMessage(`Dropped tablespace "${selectedTablespaceName}"`);
+      setSelectedTablespaceName(null);
+      await refreshSchema(tab.connectionId);
+    } catch (err) {
+      setStatusMessage(
+        `Failed to drop tablespace "${selectedTablespaceName}": ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setDropping(false);
+    }
+  };
+
+  const handleDropSelectedEventTrigger = async () => {
+    if (!selectedEventTriggerName) return;
+    setDropping(true);
+    try {
+      await api.dropEventTrigger(tab.connectionId, selectedEventTriggerName);
+      setStatusMessage(`Dropped event trigger "${selectedEventTriggerName}"`);
+      setSelectedEventTriggerName(null);
+      await refreshSchema(tab.connectionId);
+    } catch (err) {
+      setStatusMessage(
+        `Failed to drop event trigger "${selectedEventTriggerName}": ${
           err instanceof Error ? err.message : String(err)
         }`
       );
@@ -331,6 +400,100 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
             </div>
           )}
 
+          {/* Section-specific toolbar for Roles */}
+          {activeSection === "roles" && (
+            <div className="h-8 px-2 bg-[#252526] border-b border-[#3c3c3c] flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openCreateRoleModal(tab.connectionId)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-white text-[11px] font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New Role</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedRoleName}
+                onClick={() => {
+                  if (selectedRoleName) {
+                    openRoleTab(tab.connectionId, selectedRoleName);
+                  }
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-[#3e3e42] disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open Properties</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedRoleName || dropping}
+                onClick={() => void handleDropSelectedRole()}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-rose-600/80 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                {dropping ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Drop Role</span>
+              </button>
+            </div>
+          )}
+
+          {/* Section-specific toolbar for Storage (Tablespaces) */}
+          {activeSection === "storage" && (
+            <div className="h-8 px-2 bg-[#252526] border-b border-[#3c3c3c] flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openCreateTablespaceModal(tab.connectionId)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-white text-[11px] font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New Tablespace</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedTablespaceName || dropping}
+                onClick={() => void handleDropSelectedTablespace()}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-rose-600/80 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                {dropping ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Drop Tablespace</span>
+              </button>
+            </div>
+          )}
+
+          {/* Section-specific toolbar for Event Triggers */}
+          {activeSection === "eventTriggers" && (
+            <div className="h-8 px-2 bg-[#252526] border-b border-[#3c3c3c] flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openCreateEventTriggerModal(tab.connectionId)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-white text-[11px] font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New Event Trigger</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedEventTriggerName || dropping}
+                onClick={() => void handleDropSelectedEventTrigger()}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-rose-600/80 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                {dropping ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Drop Event Trigger</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex-1 overflow-auto">
             {activeSection === "extensions" && (
               <table className="w-full border-collapse text-left">
@@ -446,6 +609,8 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
               <SimpleNameTable
                 items={eventTriggers}
                 emptyText="No event triggers found."
+                selectedItem={selectedEventTriggerName}
+                onSelect={setSelectedEventTriggerName}
               />
             )}
 
@@ -468,6 +633,8 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
                 header="Tablespace"
                 items={tablespaces}
                 emptyText="No tablespaces found."
+                selectedItem={selectedTablespaceName}
+                onSelect={setSelectedTablespaceName}
               />
             )}
 
@@ -517,20 +684,31 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {roles.map((r) => (
-                    <tr
-                      key={r.name}
-                      className="border-b border-[#2a2a2a] hover:bg-[#2a2d2e]"
-                    >
-                      <td className="px-3 py-1">{r.name}</td>
-                      <td className="px-3 py-1 text-center">
-                        {r.isSuperuser ? "Yes" : "No"}
-                      </td>
-                      <td className="px-3 py-1 text-center">
-                        {r.canLogin ? "Yes" : "No"}
-                      </td>
-                    </tr>
-                  ))}
+                  {roles.map((r) => {
+                    const isSelected = selectedRoleName === r.name;
+                    return (
+                      <tr
+                        key={r.name}
+                        onClick={() => setSelectedRoleName(r.name)}
+                        onDoubleClick={() =>
+                          openRoleTab(tab.connectionId, r.name)
+                        }
+                        className={`cursor-pointer border-b border-[#2a2a2a] ${
+                          isSelected
+                            ? "bg-[#094771] text-white"
+                            : "hover:bg-[#2a2d2e] text-[#d4d4d4]"
+                        }`}
+                      >
+                        <td className="px-3 py-1">{r.name}</td>
+                        <td className="px-3 py-1 text-center">
+                          {r.isSuperuser ? "Yes" : "No"}
+                        </td>
+                        <td className="px-3 py-1 text-center">
+                          {r.canLogin ? "Yes" : "No"}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -545,10 +723,14 @@ function SimpleNameTable({
   header = "Name",
   items,
   emptyText,
+  selectedItem,
+  onSelect,
 }: {
   header?: string;
   items: string[];
   emptyText: string;
+  selectedItem?: string | null;
+  onSelect?: (item: string) => void;
 }) {
   return (
     <table className="w-full border-collapse text-left">
@@ -565,14 +747,24 @@ function SimpleNameTable({
             </td>
           </tr>
         ) : (
-          items.map((item) => (
-            <tr
-              key={item}
-              className="border-b border-[#2a2a2a] hover:bg-[#2a2d2e]"
-            >
-              <td className="px-3 py-1">{item}</td>
-            </tr>
-          ))
+          items.map((item) => {
+            const isSelected = Boolean(onSelect && selectedItem === item);
+            return (
+              <tr
+                key={item}
+                onClick={onSelect ? () => onSelect(item) : undefined}
+                className={`border-b border-[#2a2a2a] ${
+                  onSelect ? "cursor-pointer" : ""
+                } ${
+                  isSelected
+                    ? "bg-[#094771] text-white"
+                    : "hover:bg-[#2a2d2e] text-[#d4d4d4]"
+                }`}
+              >
+                <td className="px-3 py-1">{item}</td>
+              </tr>
+            );
+          })
         )}
       </tbody>
     </table>

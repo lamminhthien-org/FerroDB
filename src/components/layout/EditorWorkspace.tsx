@@ -5,6 +5,7 @@ import {
   FileCode2,
   Puzzle,
   Database,
+  User,
   Plus,
   Columns2,
   Rows2,
@@ -15,6 +16,7 @@ import { TableEditor } from "../editors/TableEditor";
 import { SqlEditorTab } from "../editors/SqlEditorTab";
 import { ExtensionsTab } from "../editors/ExtensionsTab";
 import { DatabasePropertiesTab } from "../editors/DatabasePropertiesTab";
+import { RolePropertiesTab } from "../editors/RolePropertiesTab";
 import type {
   DropPosition,
   EditorTab,
@@ -43,6 +45,8 @@ function TabIcon({ type }: { type: EditorTab["type"] }) {
     return <FileCode2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
   if (type === "database")
     return <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
+  if (type === "role")
+    return <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" />;
   return <Puzzle className="w-3.5 h-3.5 text-purple-400 shrink-0" />;
 }
 
@@ -308,6 +312,8 @@ function LeafPane({
           <SqlEditorTab key={activeTab.id} tab={activeTab} />
         ) : activeTab.type === "database" ? (
           <DatabasePropertiesTab key={activeTab.id} tab={activeTab} />
+        ) : activeTab.type === "role" ? (
+          <RolePropertiesTab key={activeTab.id} tab={activeTab} />
         ) : (
           <ExtensionsTab key={activeTab.id} tab={activeTab} />
         )}

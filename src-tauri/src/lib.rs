@@ -116,6 +116,17 @@ pub fn run() {
             commands::check_driver_updates,
             commands::download_or_update_driver,
             commands::search_database,
+            commands::get_role_details,
+            commands::create_role,
+            commands::update_role,
+            commands::drop_role,
+            commands::set_role_membership,
+            commands::get_role_permissions,
+            commands::update_role_permissions,
+            commands::create_tablespace,
+            commands::drop_tablespace,
+            commands::create_event_trigger,
+            commands::drop_event_trigger,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

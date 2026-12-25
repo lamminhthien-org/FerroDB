@@ -328,3 +328,92 @@ pub struct SearchHit {
     pub table_name: Option<String>,
     pub snippet: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleDetailInfo {
+    pub oid: i64,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_superuser: bool,
+    pub inherit: bool,
+    pub create_role: bool,
+    pub create_db: bool,
+    pub can_login: bool,
+    pub replication: bool,
+    pub bypass_rls: bool,
+    pub conn_limit: i32,
+    pub valid_until: Option<String>,
+    pub members: Vec<String>,
+    pub roles: Vec<String>,
+    pub ddl: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RolePermissionEntry {
+    pub privilege: String,
+    pub granted: bool,
+    pub with_grant: bool,
+    pub with_hierarchy: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRoleRequest {
+    pub name: String,
+    pub password: Option<String>,
+    pub is_user: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateRoleRequest {
+    pub name: String,
+    pub description: Option<String>,
+    pub is_superuser: bool,
+    pub inherit: bool,
+    pub create_role: bool,
+    pub create_db: bool,
+    pub can_login: bool,
+    pub replication: bool,
+    pub bypass_rls: bool,
+    pub conn_limit: i32,
+    pub valid_until: Option<String>,
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RolePermissionGrant {
+    pub privilege: String,
+    pub with_grant: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RolePermissionUpdateRequest {
+    pub role_name: String,
+    pub schema: String,
+    pub object_name: String,
+    pub object_type: String,
+    pub grants: Vec<RolePermissionGrant>,
+    pub revokes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTablespaceRequest {
+    pub name: String,
+    pub location: String,
+    pub owner: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateEventTriggerRequest {
+    pub name: String,
+    pub event: String,
+    pub function_name: String,
+    pub tags: Option<Vec<String>>,
+}

@@ -43,6 +43,9 @@ interface AppState {
   newConnectionDefaultFolder: string;
   editingConnection: ConnectionConfig | null;
   installExtensionsConnectionId: string | null;
+  createRoleConnectionId: string | null;
+  createTablespaceConnectionId: string | null;
+  createEventTriggerConnectionId: string | null;
   activeConnectionId: string | null;
   connectedIds: string[];
   connectingIds: string[];
@@ -69,6 +72,12 @@ interface AppState {
   openEditConnectionModal: (conn: ConnectionConfig) => void;
   openInstallExtensionsModal: (connectionId: string) => void;
   closeInstallExtensionsModal: () => void;
+  openCreateRoleModal: (connectionId: string) => void;
+  closeCreateRoleModal: () => void;
+  openCreateTablespaceModal: (connectionId: string) => void;
+  closeCreateTablespaceModal: () => void;
+  openCreateEventTriggerModal: (connectionId: string) => void;
+  closeCreateEventTriggerModal: () => void;
   setActiveConnectionId: (id: string | null) => void;
   connect: (connectionId: string) => Promise<void>;
   disconnect: (connectionId: string) => Promise<void>;
@@ -101,6 +110,11 @@ interface AppState {
   openDatabaseTab: (
     connectionId: string,
     initialDbSection?: EditorTab["initialDbSection"],
+    paneId?: string
+  ) => void;
+  openRoleTab: (
+    connectionId: string,
+    roleName: string,
     paneId?: string
   ) => void;
   closeTab: (tabId: string) => void;
@@ -218,6 +232,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   newConnectionDefaultFolder: "",
   editingConnection: null,
   installExtensionsConnectionId: null,
+  createRoleConnectionId: null,
+  createTablespaceConnectionId: null,
+  createEventTriggerConnectionId: null,
   activeConnectionId: null,
   connectedIds: [],
   connectingIds: [],
@@ -420,6 +437,30 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   closeInstallExtensionsModal: () => {
     set({ installExtensionsConnectionId: null });
+  },
+
+  openCreateRoleModal: (connectionId) => {
+    set({ createRoleConnectionId: connectionId });
+  },
+
+  closeCreateRoleModal: () => {
+    set({ createRoleConnectionId: null });
+  },
+
+  openCreateTablespaceModal: (connectionId) => {
+    set({ createTablespaceConnectionId: connectionId });
+  },
+
+  closeCreateTablespaceModal: () => {
+    set({ createTablespaceConnectionId: null });
+  },
+
+  openCreateEventTriggerModal: (connectionId) => {
+    set({ createEventTriggerConnectionId: connectionId });
+  },
+
+  closeCreateEventTriggerModal: () => {
+    set({ createEventTriggerConnectionId: null });
   },
 
   setActiveConnectionId: (id) => set({ activeConnectionId: id }),
@@ -720,6 +761,43 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
+  openRoleTab: (connectionId, roleName, paneId) => {
+    const id = `role:${connectionId}:${roleName}`;
+    set((s) => {
+      const existing = s.tabs.find((t) => t.id === id);
+      if (existing) {
+        const existingLeaf = findLeafContainingTab(s.layout, id);
+        if (existingLeaf) {
+          return {
+            layout: updateLeaf(s.layout, existingLeaf.id, (leaf) => ({
+              ...leaf,
+              activeTabId: id,
+            })),
+            activePaneId: existingLeaf.id,
+            activeConnectionId: connectionId,
+          };
+        }
+      }
+      const targetPaneId =
+        (paneId && findLeaf(s.layout, paneId)?.id) ??
+        findLeaf(s.layout, s.activePaneId)?.id ??
+        getFirstLeaf(s.layout).id;
+      const newTab: EditorTab = {
+        id,
+        type: "role",
+        title: roleName,
+        connectionId,
+        roleName,
+      };
+      return {
+        tabs: existing ? s.tabs : [...s.tabs, newTab],
+        layout: addTabToPane(s.layout, targetPaneId, id),
+        activePaneId: targetPaneId,
+        activeConnectionId: connectionId,
+      };
+    });
+  },
+
   closeTab: (tabId) => {
     set((s) => {
       const closing = s.tabs.find((t) => t.id === tabId);
@@ -738,6 +816,18 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   closeActiveModalOrTab: () => {
     const state = get();
+    if (state.createEventTriggerConnectionId) {
+      state.closeCreateEventTriggerModal();
+      return;
+    }
+    if (state.createTablespaceConnectionId) {
+      state.closeCreateTablespaceModal();
+      return;
+    }
+    if (state.createRoleConnectionId) {
+      state.closeCreateRoleModal();
+      return;
+    }
     if (state.installExtensionsConnectionId) {
       state.closeInstallExtensionsModal();
       return;

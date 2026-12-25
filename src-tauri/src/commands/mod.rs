@@ -1,8 +1,10 @@
 use crate::db::{create_adapter, AppState};
 use crate::drivers;
 use crate::models::{
-    CellEdit, ConnectionConfig, DistinctValueCount, DriverInfo, ExtensionInfo, QueryHistoryEntry,
-    QueryResult, SchemaMetadata, SearchHit, TableMetadata, TransactionMode,
+    CellEdit, ConnectionConfig, CreateEventTriggerRequest, CreateRoleRequest,
+    CreateTablespaceRequest, DistinctValueCount, DriverInfo, ExtensionInfo, QueryHistoryEntry,
+    QueryResult, RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata,
+    SearchHit, TableMetadata, TransactionMode, UpdateRoleRequest,
 };
 use crate::storage;
 use std::collections::HashMap;
@@ -426,4 +428,159 @@ pub async fn search_database(
         }
     }
     Ok(all_hits)
+}
+
+#[tauri::command]
+pub async fn get_role_details(
+    state: State<'_, AppState>,
+    connection_id: String,
+    role_name: String,
+) -> Result<RoleDetailInfo, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.get_role_details(&role_name).await
+}
+
+#[tauri::command]
+pub async fn create_role(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateRoleRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_role(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn update_role(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: UpdateRoleRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.update_role(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_role(
+    state: State<'_, AppState>,
+    connection_id: String,
+    role_name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.drop_role(&role_name).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn set_role_membership(
+    state: State<'_, AppState>,
+    connection_id: String,
+    role_name: String,
+    member_name: String,
+    grant: bool,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter
+        .set_role_membership(&role_name, &member_name, grant)
+        .await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn get_role_permissions(
+    state: State<'_, AppState>,
+    connection_id: String,
+    role_name: String,
+    schema: String,
+    object_name: String,
+    object_type: String,
+) -> Result<Vec<RolePermissionEntry>, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter
+        .get_role_permissions(&role_name, &schema, &object_name, &object_type)
+        .await
+}
+
+#[tauri::command]
+pub async fn update_role_permissions(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: RolePermissionUpdateRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.update_role_permissions(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn create_tablespace(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateTablespaceRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_tablespace(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_tablespace(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.drop_tablespace(&name).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn create_event_trigger(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateEventTriggerRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_event_trigger(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_event_trigger(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.drop_event_trigger(&name).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
 }

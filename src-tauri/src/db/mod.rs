@@ -3,8 +3,10 @@ pub mod postgres;
 pub mod sqlite;
 
 use crate::models::{
-    CellEdit, ConnectionConfig, DbEngine, DistinctValueCount, ExtensionInfo, QueryHistoryEntry,
-    QueryResult, SchemaMetadata, SearchHit, TableMetadata, TransactionMode,
+    CellEdit, ConnectionConfig, CreateEventTriggerRequest, CreateRoleRequest,
+    CreateTablespaceRequest, DbEngine, DistinctValueCount, ExtensionInfo, QueryHistoryEntry,
+    QueryResult, RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata,
+    SearchHit, TableMetadata, TransactionMode, UpdateRoleRequest,
 };
 use crate::storage;
 use async_trait::async_trait;
@@ -56,6 +58,58 @@ pub trait DatabaseAdapter: Send + Sync {
         case_sensitive: bool,
     ) -> Result<Vec<SearchHit>, String>;
     async fn close(&self);
+
+    // PostgreSQL / Redshift Roles, Permissions, Tablespaces, Event Triggers
+    async fn get_role_details(&self, _role_name: &str) -> Result<RoleDetailInfo, String> {
+        Err("Role management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn create_role(&self, _req: &CreateRoleRequest) -> Result<String, String> {
+        Err("Role management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn update_role(&self, _req: &UpdateRoleRequest) -> Result<String, String> {
+        Err("Role management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn drop_role(&self, _role_name: &str) -> Result<String, String> {
+        Err("Role management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn set_role_membership(
+        &self,
+        _role_name: &str,
+        _member_name: &str,
+        _grant: bool,
+    ) -> Result<String, String> {
+        Err("Role management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn get_role_permissions(
+        &self,
+        _role_name: &str,
+        _schema: &str,
+        _object_name: &str,
+        _object_type: &str,
+    ) -> Result<Vec<RolePermissionEntry>, String> {
+        Err("Role permissions are only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn update_role_permissions(
+        &self,
+        _req: &RolePermissionUpdateRequest,
+    ) -> Result<String, String> {
+        Err("Role permissions are only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn create_tablespace(&self, _req: &CreateTablespaceRequest) -> Result<String, String> {
+        Err("Tablespace management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn drop_tablespace(&self, _name: &str) -> Result<String, String> {
+        Err("Tablespace management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn create_event_trigger(
+        &self,
+        _req: &CreateEventTriggerRequest,
+    ) -> Result<String, String> {
+        Err("Event trigger management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+    async fn drop_event_trigger(&self, _name: &str) -> Result<String, String> {
+        Err("Event trigger management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
 }
 
 pub struct AppState {

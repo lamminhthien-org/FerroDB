@@ -81,7 +81,10 @@ type ContextMenuState =
   | { kind: "empty"; x: number; y: number }
   | { kind: "folder"; folderName: string; x: number; y: number }
   | { kind: "connection"; conn: ConnectionConfig; x: number; y: number }
-  | { kind: "extensions"; conn: ConnectionConfig; x: number; y: number };
+  | { kind: "extensions"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "roles"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "tablespaces"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "eventTriggers"; conn: ConnectionConfig; x: number; y: number };
 
 export function LeftSidebar() {
   const {
@@ -100,6 +103,9 @@ export function LeftSidebar() {
     openNewConnectionModal,
     openEditConnectionModal,
     openInstallExtensionsModal,
+    openCreateRoleModal,
+    openCreateTablespaceModal,
+    openCreateEventTriggerModal,
     setActiveConnectionId,
     connect,
     disconnect,
@@ -109,6 +115,7 @@ export function LeftSidebar() {
     openTableTab,
     openExtensionsTab,
     openDatabaseTab,
+    openRoleTab,
     openSqlTab,
   } = useAppStore();
 
@@ -715,6 +722,17 @@ export function LeftSidebar() {
           icon={<Zap className="w-3.5 h-3.5 text-orange-400" />}
           isOpen={Boolean(expanded[`${conn.id}:eventTriggers`])}
           onToggle={() => toggle(`${conn.id}:eventTriggers`)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "eventTriggers",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+            setActiveSubmenu(null);
+          }}
         >
           {eventTriggers.map((et) => (
             <div
@@ -833,6 +851,17 @@ export function LeftSidebar() {
             isOpen={Boolean(expanded[`${conn.id}:tablespaces`] ?? true)}
             onToggle={() => toggle(`${conn.id}:tablespaces`)}
             indent={2}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setContextMenu({
+                kind: "tablespaces",
+                conn,
+                x: e.clientX,
+                y: e.clientY,
+              });
+              setActiveSubmenu(null);
+            }}
           >
             {tablespaces.map((ts) => (
               <div
@@ -936,17 +965,22 @@ export function LeftSidebar() {
           icon={<Users className="w-3.5 h-3.5 text-emerald-400" />}
           isOpen={Boolean(expanded[`${conn.id}:roles`])}
           onToggle={() => toggle(`${conn.id}:roles`)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "roles",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+            setActiveSubmenu(null);
+          }}
         >
           {roles.map((role) => (
             <div
               key={role.name}
-              onClick={() =>
-                openSqlTab(
-                  conn.id,
-                  `SELECT rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin\nFROM pg_roles\nWHERE rolname = '${role.name.replace(/'/g, "''")}';`,
-                  `role_${role.name}.sql`
-                )
-              }
+              onClick={() => openRoleTab(conn.id, role.name)}
               title={`${role.name}${role.isSuperuser ? " (superuser)" : ""}${role.canLogin ? " (login)" : ""}`}
               className="flex items-center gap-1.5 pl-10 pr-2 py-0.5 text-[11px] text-[#d4d4d4] hover:bg-[#2a2d2e] cursor-pointer"
             >
@@ -1703,6 +1737,111 @@ export function LeftSidebar() {
               </button>
             </>
           )}
+
+          {contextMenu.kind === "roles" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openCreateRoleModal(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Create New Role</span>
+                </span>
+                <span className="text-[10px] text-[#858585]">⌘N</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openDatabaseTab(id, "roles");
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Users className="w-3.5 h-3.5 text-sky-400" />
+                  <span>View Roles</span>
+                </span>
+                <span className="text-[10px] text-[#858585]">F4</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "tablespaces" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openCreateTablespaceModal(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Plus className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Create New Tablespace</span>
+                </span>
+                <span className="text-[10px] text-[#858585]">⌘N</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openDatabaseTab(id, "storage");
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <HardDrive className="w-3.5 h-3.5 text-sky-400" />
+                  <span>View Tablespaces</span>
+                </span>
+                <span className="text-[10px] text-[#858585]">F4</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "eventTriggers" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openCreateEventTriggerModal(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Plus className="w-3.5 h-3.5 text-orange-400" />
+                  <span>Create New Event Trigger</span>
+                </span>
+                <span className="text-[10px] text-[#858585]">⌘N</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openDatabaseTab(id, "eventTriggers");
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Zap className="w-3.5 h-3.5 text-sky-400" />
+                  <span>View Event Triggers</span>
+                </span>
+                <span className="text-[10px] text-[#858585]">F4</span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </aside>
@@ -1716,6 +1855,7 @@ function TreeBranch({
   isOpen,
   onToggle,
   indent = 1,
+  onContextMenu,
   children,
 }: {
   label: string;
@@ -1724,6 +1864,7 @@ function TreeBranch({
   isOpen: boolean;
   onToggle: () => void;
   indent?: number;
+  onContextMenu?: (e: React.MouseEvent) => void;
   children: React.ReactNode;
 }) {
   const padClass =
@@ -1732,6 +1873,7 @@ function TreeBranch({
     <div>
       <button
         onClick={onToggle}
+        onContextMenu={onContextMenu}
         className={`w-full flex items-center gap-1.5 ${padClass} pr-2 py-0.5 hover:bg-[#2a2d2e] text-[#cccccc]`}
       >
         {isOpen ? (

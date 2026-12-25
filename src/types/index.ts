@@ -147,6 +147,80 @@ export interface DbRoleInfo {
   canLogin: boolean;
 }
 
+export interface RoleDetailInfo {
+  oid: number;
+  name: string;
+  description?: string | null;
+  isSuperuser: boolean;
+  inherit: boolean;
+  createRole: boolean;
+  createDb: boolean;
+  canLogin: boolean;
+  replication: boolean;
+  bypassRls: boolean;
+  connLimit: number;
+  validUntil?: string | null;
+  members: string[];
+  roles: string[];
+  ddl: string;
+}
+
+export interface RolePermissionEntry {
+  privilege: string;
+  granted: boolean;
+  withGrant: boolean;
+  withHierarchy: boolean;
+}
+
+export interface CreateRoleRequest {
+  name: string;
+  password?: string | null;
+  isUser: boolean;
+}
+
+export interface UpdateRoleRequest {
+  name: string;
+  description?: string | null;
+  isSuperuser: boolean;
+  inherit: boolean;
+  createRole: boolean;
+  createDb: boolean;
+  canLogin: boolean;
+  replication: boolean;
+  bypassRls: boolean;
+  connLimit: number;
+  validUntil?: string | null;
+  password?: string | null;
+}
+
+export interface RolePermissionUpdateRequest {
+  roleName: string;
+  schema: string;
+  objectName: string;
+  objectType:
+    | "table"
+    | "foreignTable"
+    | "view"
+    | "materializedView"
+    | "function"
+    | "sequence";
+  grants: { privilege: string; withGrant: boolean }[];
+  revokes: string[];
+}
+
+export interface CreateTablespaceRequest {
+  name: string;
+  location: string;
+  owner?: string | null;
+}
+
+export interface CreateEventTriggerRequest {
+  name: string;
+  event: string;
+  functionName: string;
+  tags?: string[] | null;
+}
+
 export interface SchemaMetadata {
   connectionId: string;
   engine: DbEngine;
@@ -279,10 +353,11 @@ export type DatabasePropSection =
 
 export interface EditorTab {
   id: string;
-  type: "table" | "sql" | "extensions" | "database";
+  type: "table" | "sql" | "extensions" | "database" | "role";
   title: string;
   connectionId: string;
   tableName?: string;
+  roleName?: string;
   sqlContent?: string;
   dirty?: boolean;
   initialSubTab?: TableSubTab;

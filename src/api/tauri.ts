@@ -2,15 +2,22 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   CellEdit,
   ConnectionConfig,
+  CreateEventTriggerRequest,
+  CreateRoleRequest,
+  CreateTablespaceRequest,
   DistinctValueCount,
   DriverInfo,
   ExtensionInfo,
   QueryHistoryEntry,
   QueryResult,
+  RoleDetailInfo,
+  RolePermissionEntry,
+  RolePermissionUpdateRequest,
   SchemaMetadata,
   SearchHit,
   TableMetadata,
   TransactionMode,
+  UpdateRoleRequest,
 } from "../types";
 
 export const api = {
@@ -103,4 +110,56 @@ export const api = {
     maxRows: number;
     caseSensitive: boolean;
   }) => invoke<SearchHit[]>("search_database", params),
+
+  // PostgreSQL Roles
+  getRoleDetails: (connectionId: string, roleName: string) =>
+    invoke<RoleDetailInfo>("get_role_details", { connectionId, roleName }),
+  createRole: (connectionId: string, req: CreateRoleRequest) =>
+    invoke<string>("create_role", { connectionId, req }),
+  updateRole: (connectionId: string, req: UpdateRoleRequest) =>
+    invoke<string>("update_role", { connectionId, req }),
+  dropRole: (connectionId: string, roleName: string) =>
+    invoke<string>("drop_role", { connectionId, roleName }),
+  setRoleMembership: (
+    connectionId: string,
+    roleName: string,
+    memberName: string,
+    grant: boolean
+  ) =>
+    invoke<string>("set_role_membership", {
+      connectionId,
+      roleName,
+      memberName,
+      grant,
+    }),
+  getRolePermissions: (
+    connectionId: string,
+    roleName: string,
+    schema: string,
+    objectName: string,
+    objectType: string
+  ) =>
+    invoke<RolePermissionEntry[]>("get_role_permissions", {
+      connectionId,
+      roleName,
+      schema,
+      objectName,
+      objectType,
+    }),
+  updateRolePermissions: (
+    connectionId: string,
+    req: RolePermissionUpdateRequest
+  ) => invoke<string>("update_role_permissions", { connectionId, req }),
+
+  // PostgreSQL Tablespaces
+  createTablespace: (connectionId: string, req: CreateTablespaceRequest) =>
+    invoke<string>("create_tablespace", { connectionId, req }),
+  dropTablespace: (connectionId: string, name: string) =>
+    invoke<string>("drop_tablespace", { connectionId, name }),
+
+  // PostgreSQL Event Triggers
+  createEventTrigger: (connectionId: string, req: CreateEventTriggerRequest) =>
+    invoke<string>("create_event_trigger", { connectionId, req }),
+  dropEventTrigger: (connectionId: string, name: string) =>
+    invoke<string>("drop_event_trigger", { connectionId, name }),
 };

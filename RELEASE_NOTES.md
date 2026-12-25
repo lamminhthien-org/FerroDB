@@ -1,5 +1,20 @@
 # Release Notes
 
+## v0.1.4 (2026-12-25)
+
+### Features & Improvements
+- **PostgreSQL Roles Management & Role Properties Editor**:
+  - Added a right-click context menu on the sidebar **Roles** folder with **Create New Role (`⌘N`)** and **View Roles (`F4`)**.
+  - Added the **Create Role** modal with `Name`, `Password`, and `Is user` (`LOGIN` / `NOLOGIN`) settings.
+  - Added a dedicated **Role Properties** editor tab displaying `Name`, `Description`, `Object ID`, and all 7 role attributes (`Super User`, `Inherit`, `Create Role`, `Create Database`, `Can Login`, `Replication`, `Bypass Rls`) with save/revert and drop support.
+  - Added sub-tabs for **Members** and **Roles** (grant/revoke role memberships), **Settings** (`Conn Limit`, `Valid Until`), **Permissions** (filterable schema/object tree with `Permission`, `With GRANT`, `With Hierarchy`, `Grant All`, `Revoke All`, and `Apply Permissions`), and **Source** (generated `CREATE ROLE` DDL).
+- **PostgreSQL Tablespaces Management**:
+  - Added a right-click context menu on **Tablespaces** with **Create New Tablespace (`⌘N`)** and **View Tablespaces (`F4`)**, plus a **Create Tablespace** modal and drop support in Database Properties.
+- **PostgreSQL Event Triggers Management**:
+  - Added a right-click context menu on **Event Triggers** with **Create New Event Trigger (`⌘N`)** and **View Event Triggers (`F4`)**, plus a **Create Event Trigger** modal (with event type, function, and optional tag filter) and drop support in Database Properties.
+- **Testing**:
+  - Added live PostgreSQL end-to-end tests covering role creation/update/drop, role memberships, table permissions (with `WITH GRANT OPTION`), tablespaces, and event triggers.
+
 ## v0.1.3 (2026-12-25)
 
 ### Features & Improvements

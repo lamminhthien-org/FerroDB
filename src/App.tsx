@@ -13,6 +13,9 @@ import { GlobalSearchModal } from "./components/modals/GlobalSearchModal";
 import { ThemePickerModal } from "./components/modals/ThemePickerModal";
 import { AboutModal } from "./components/modals/AboutModal";
 import { InstallExtensionsModal } from "./components/modals/InstallExtensionsModal";
+import { CreateRoleModal } from "./components/modals/CreateRoleModal";
+import { CreateTablespaceModal } from "./components/modals/CreateTablespaceModal";
+import { CreateEventTriggerModal } from "./components/modals/CreateEventTriggerModal";
 import { applyThemeToDocument } from "./themes/themeCatalog";
 
 export default function App() {
@@ -20,6 +23,20 @@ export default function App() {
   const modals = useAppStore((s) => s.modals);
   const installExtensionsConnectionId = useAppStore(
     (s) => s.installExtensionsConnectionId
+  );
+  const createRoleConnectionId = useAppStore((s) => s.createRoleConnectionId);
+  const closeCreateRoleModal = useAppStore((s) => s.closeCreateRoleModal);
+  const createTablespaceConnectionId = useAppStore(
+    (s) => s.createTablespaceConnectionId
+  );
+  const closeCreateTablespaceModal = useAppStore(
+    (s) => s.closeCreateTablespaceModal
+  );
+  const createEventTriggerConnectionId = useAppStore(
+    (s) => s.createEventTriggerConnectionId
+  );
+  const closeCreateEventTriggerModal = useAppStore(
+    (s) => s.closeCreateEventTriggerModal
   );
   const zoomLevel = useAppStore((s) => s.zoomLevel);
   const zoomIn = useAppStore((s) => s.zoomIn);
@@ -121,6 +138,24 @@ export default function App() {
       {modals.themePicker && <ThemePickerModal />}
       {modals.about && <AboutModal />}
       {installExtensionsConnectionId && <InstallExtensionsModal />}
+      {createRoleConnectionId && (
+        <CreateRoleModal
+          connectionId={createRoleConnectionId}
+          onClose={closeCreateRoleModal}
+        />
+      )}
+      {createTablespaceConnectionId && (
+        <CreateTablespaceModal
+          connectionId={createTablespaceConnectionId}
+          onClose={closeCreateTablespaceModal}
+        />
+      )}
+      {createEventTriggerConnectionId && (
+        <CreateEventTriggerModal
+          connectionId={createEventTriggerConnectionId}
+          onClose={closeCreateEventTriggerModal}
+        />
+      )}
     </div>
   );
 }
