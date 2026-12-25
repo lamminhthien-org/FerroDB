@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --db-bg: #1e1e1e;
+  --db-bg-inset: #181818;
+  --db-surface: #252526;
+  --db-surface-alt: #2d2d30;
+  --db-surface-hover: #3e3e42;
+  --db-border: #3c3c3c;
+  --db-border-subtle: #2d2d2d;
+  --db-accent: #007acc;
+  --db-accent-hover: #1f8ad2;
+  --db-accent-subtle: #094771;
+  --db-text: #d4d4d4;
+  --db-text-strong: #ffffff;
+  --db-text-muted: #969696;
+  --db-success: #59a869;
+  --db-danger: #f75464;
+  --db-warning: #d29922;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 16px;
+}
+
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--db-bg);
+  color: var(--db-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+    Ubuntu, Cantarell, "Fira Code", sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Theme-aware scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--db-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--db-border);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--db-text-muted);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--db-bg);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Map existing hardcoded dark hex utility classes to active theme tokens */
+[data-theme] .bg-\[\#1e1e1e\],
+[data-theme] .bg-\[\#1e1f22\] {
+  background-color: var(--db-bg) !important;
+}
+
+[data-theme] .bg-\[\#252526\],
+[data-theme] .bg-\[\#2b2d30\] {
+  background-color: var(--db-surface) !important;
+}
+
+[data-theme] .bg-\[\#2d2d30\],
+[data-theme] .bg-\[\#2a2d2e\],
+[data-theme] .bg-\[\#333337\],
+[data-theme] .bg-\[\#33363b\] {
+  background-color: var(--db-surface-alt) !important;
+}
+
+[data-theme] .bg-\[\#393b40\],
+[data-theme] .bg-\[\#3c3c3c\],
+[data-theme] .bg-\[\#3e3e42\],
+[data-theme] .hover\:bg-\[\#3e3e42\]:hover,
+[data-theme] .hover\:bg-\[\#333337\]:hover,
+[data-theme] .hover\:bg-\[\#393b40\]:hover {
+  background-color: var(--db-surface-hover) !important;
+}
+
+[data-theme] .bg-\[\#007acc\],
+[data-theme] .bg-\[\#3574f0\] {
+  background-color: var(--db-accent) !important;
+}
+
+[data-theme] .bg-\[\#1f8ad2\],
+[data-theme] .hover\:bg-\[\#1f8ad2\]:hover,
+[data-theme] .hover\:bg-\[\#1177bb\]:hover {
+  background-color: var(--db-accent-hover) !important;
+}
+
+[data-theme] .bg-\[\#094771\],
+[data-theme] .hover\:bg-\[\#094771\]:hover {
+  background-color: var(--db-accent-subtle) !important;
+}
+
+[data-theme] .border-\[\#3c3c3c\],
+[data-theme] .border-\[\#393b40\],
+[data-theme] .border-\[\#454545\] {
+  border-color: var(--db-border) !important;
+}
+
+[data-theme] .border-\[\#2b2d30\],
+[data-theme] .border-\[\#333333\] {
+  border-color: var(--db-border-subtle) !important;
+}
+
+[data-theme] .border-\[\#007acc\],
+[data-theme] .border-\[\#3574f0\],
+[data-theme] .focus\:border-\[\#007acc\]:focus,
+[data-theme] .focus\:border-\[\#3574f0\]:focus {
+  border-color: var(--db-accent) !important;
+}
+
+[data-theme] .text-\[\#d4d4d4\],
+[data-theme] .text-\[\#dfe1e5\],
+[data-theme] .text-\[\#cccccc\],
+[data-theme] .text-\[\#b5bac1\],
+[data-theme] .text-\[\#bcbec4\] {
+  color: var(--db-text) !important;
+}
+
+[data-theme] .text-\[\#969696\],
+[data-theme] .text-\[\#8c919b\],
+[data-theme] .text-\[\#858585\],
+[data-theme] .text-\[\#9da0a8\],
+[data-theme] .text-\[\#6f737a\],
+[data-theme] .text-\[\#7a7a7a\],
+[data-theme] .text-\[\#6c7079\],
+[data-theme] .text-\[\#5a5e66\],
+[data-theme] .text-\[\#a0a0a0\] {
+  color: var(--db-text-muted) !important;
+}
+
+[data-theme] .text-\[\#3574f0\],
+[data-theme] .text-\[\#3794ff\],
+[data-theme] .text-\[\#6cb6ff\] {
+  color: var(--db-accent) !important;
+}
+
+[data-theme] .text-\[\#59a869\] {
+  color: var(--db-success) !important;
+}
+
+[data-theme] .text-\[\#f75464\] {
+  color: var(--db-danger) !important;
+}

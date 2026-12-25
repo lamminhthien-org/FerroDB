@@ -1,0 +1,102 @@
+use crate::models::{ConnectionConfig, DriverInfo, QueryHistoryEntry};
+use std::fs;
+use std::path::PathBuf;
+
+pub fn app_data_dir() -> Result<PathBuf, String> {
+    let home = dirs::home_dir().ok_or_else(|| "Could not determine home directory".to_string())?;
+    let dir = home.join(".db-client");
+    if !dir.exists() {
+        fs::create_dir_all(&dir).map_err(|e| format!("Failed to create ~/.db-client: {}", e))?;
+    }
+    Ok(dir)
+}
+
+pub fn drivers_dir() -> Result<PathBuf, String> {
+    let dir = app_data_dir()?.join("drivers");
+    if !dir.exists() {
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create ~/.db-client/drivers: {}", e))?;
+    }
+    Ok(dir)
+}
+
+fn connections_file() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("connections.json"))
+}
+
+fn history_file() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("history.json"))
+}
+
+fn drivers_file() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("drivers.json"))
+}
+
+pub fn load_connections() -> Result<Vec<ConnectionConfig>, String> {
+    let path = connections_file()?;
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let content = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read connections.json: {}", e))?;
+    if content.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse connections.json: {}", e))
+}
+
+pub fn save_connections(connections: &[ConnectionConfig]) -> Result<(), String> {
+    let path = connections_file()?;
+    let content = serde_json::to_string_pretty(connections)
+        .map_err(|e| format!("Failed to serialize connections: {}", e))?;
+    fs::write(&path, content).map_err(|e| format!("Failed to write connections.json: {}", e))
+}
+
+pub fn load_history() -> Result<Vec<QueryHistoryEntry>, String> {
+    let path = history_file()?;
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let content =
+        fs::read_to_string(&path).map_err(|e| format!("Failed to read history.json: {}", e))?;
+    if content.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str(&content).map_err(|e| format!("Failed to parse history.json: {}", e))
+}
+
+pub fn save_history(history: &[QueryHistoryEntry]) -> Result<(), String> {
+    let path = history_file()?;
+    // Cap history at 500 entries
+    let slice = if history.len() > 500 {
+        &history[history.len() - 500..]
+    } else {
+        history
+    };
+    let content = serde_json::to_string_pretty(slice)
+        .map_err(|e| format!("Failed to serialize history: {}", e))?;
+    fs::write(&path, content).map_err(|e| format!("Failed to write history.json: {}", e))
+}
+
+pub fn load_drivers_state() -> Result<Option<Vec<DriverInfo>>, String> {
+    let path = drivers_file()?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let content =
+        fs::read_to_string(&path).map_err(|e| format!("Failed to read drivers.json: {}", e))?;
+    if content.trim().is_empty() {
+        return Ok(None);
+    }
+    let parsed: Vec<DriverInfo> = serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse drivers.json: {}", e))?;
+    Ok(Some(parsed))
+}
+
+pub fn save_drivers_state(drivers: &[DriverInfo]) -> Result<(), String> {
+    let path = drivers_file()?;
+    let content = serde_json::to_string_pretty(drivers)
+        .map_err(|e| format!("Failed to serialize drivers: {}", e))?;
+    fs::write(&path, content).map_err(|e| format!("Failed to write drivers.json: {}", e))
+}

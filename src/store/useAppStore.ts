@@ -1,0 +1,876 @@
+import { create } from "zustand";
+import { api } from "../api/tauri";
+import type { ThemeDefinition } from "../themes/themeCatalog";
+import { applyThemeToDocument } from "../themes/themeCatalog";
+import type {
+  ConnectionConfig,
+  DropPosition,
+  EditorTab,
+  LayoutNode,
+  SchemaMetadata,
+  SplitDirection,
+  TableMetadata,
+  TransactionMode,
+} from "../types";
+import {
+  addTabToPane,
+  collapseAllSplits,
+  createInitialLayout,
+  findLeaf,
+  findLeafContainingTab,
+  getFirstLeaf,
+  isSplitLayout,
+  moveTabBetweenPanes,
+  removeTabFromLayout,
+  resizeSplitNode,
+  splitPaneEmpty,
+  splitPaneWithTab,
+  updateLeaf,
+} from "../utils/layoutTree";
+
+export interface ModalsState {
+  newConnection: boolean;
+  driverManager: boolean;
+  transactionLog: boolean;
+  globalSearch: boolean;
+  themePicker: boolean;
+  about: boolean;
+}
+
+interface AppState {
+  connections: ConnectionConfig[];
+  folders: string[];
+  newConnectionDefaultFolder: string;
+  activeConnectionId: string | null;
+  connectedIds: string[];
+  connectingIds: string[];
+  schemas: Record<string, SchemaMetadata>;
+  tableMetadataCache: Record<string, TableMetadata>;
+  tabs: EditorTab[];
+  layout: LayoutNode;
+  activePaneId: string;
+  transactionModes: Record<string, TransactionMode>;
+  readOnlyMap: Record<string, boolean>;
+  modals: ModalsState;
+  statusMessage: string | null;
+  zoomLevel: number;
+  themeId: string;
+  customThemes: ThemeDefinition[];
+
+  // Actions
+  loadConnections: () => Promise<void>;
+  createFolder: (name: string) => boolean;
+  renameFolder: (oldName: string, newName: string) => Promise<boolean>;
+  deleteFolder: (name: string) => Promise<void>;
+  moveConnectionToFolder: (connectionId: string, folder: string) => Promise<void>;
+  openNewConnectionModal: (defaultFolder?: string) => void;
+  setActiveConnectionId: (id: string | null) => void;
+  connect: (connectionId: string) => Promise<void>;
+  disconnect: (connectionId: string) => Promise<void>;
+  deleteConnection: (connectionId: string) => Promise<void>;
+  refreshSchema: (connectionId: string) => Promise<void>;
+  loadTableMetadata: (
+    connectionId: string,
+    tableName: string,
+    force?: boolean
+  ) => Promise<TableMetadata | null>;
+
+  openTableTab: (
+    connectionId: string,
+    tableName: string,
+    paneId?: string,
+    options?: {
+      subTab?: EditorTab["initialSubTab"];
+      propSection?: EditorTab["initialPropSection"];
+      highlightedIndexName?: string;
+    }
+  ) => void;
+  openSqlTab: (
+    connectionId?: string,
+    initialSql?: string,
+    title?: string,
+    paneId?: string
+  ) => void;
+  openExtensionsTab: (connectionId: string, paneId?: string) => void;
+  closeTab: (tabId: string) => void;
+  setActiveTab: (tabId: string, paneId?: string) => void;
+  setActivePane: (paneId: string) => void;
+  updateTab: (tabId: string, patch: Partial<EditorTab>) => void;
+  dropTabOnPane: (
+    tabId: string,
+    targetPaneId: string,
+    position: DropPosition,
+    insertIndex?: number
+  ) => void;
+  splitPane: (direction: SplitDirection, paneId?: string) => void;
+  resizeSplit: (splitId: string, ratio: number) => void;
+  collapseSplits: () => void;
+
+  setTransactionMode: (
+    connectionId: string,
+    mode: TransactionMode
+  ) => Promise<void>;
+  toggleReadOnly: (connectionId: string) => void;
+  setModal: (modal: keyof ModalsState, open: boolean) => void;
+  setStatusMessage: (msg: string | null) => void;
+  setZoomLevel: (level: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetZoom: () => void;
+  setTheme: (themeId: string) => void;
+  addCustomTheme: (theme: ThemeDefinition) => void;
+  removeCustomTheme: (themeId: string) => void;
+}
+
+let sqlCounter = 1;
+
+const ZOOM_STORAGE_KEY = "db-client-zoom";
+const THEME_STORAGE_KEY = "ferrodb-theme";
+const CUSTOM_THEMES_STORAGE_KEY = "ferrodb-custom-themes";
+const FOLDERS_STORAGE_KEY = "ferrodb-connection-folders";
+const MIN_ZOOM = 0.7;
+const MAX_ZOOM = 2.0;
+const ZOOM_STEP = 0.1;
+
+function loadInitialFolders(): string[] {
+  try {
+    const raw = localStorage.getItem(FOLDERS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return Array.from(
+          new Set(
+            parsed
+              .filter((f): f is string => typeof f === "string")
+              .map((f) => f.trim())
+              .filter(Boolean)
+          )
+        );
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function saveFoldersToStorage(folders: string[]) {
+  try {
+    localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(folders));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadInitialTheme(): string {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) || "ferrodb-dark";
+  } catch {
+    return "ferrodb-dark";
+  }
+}
+
+function loadCustomThemes(): ThemeDefinition[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as ThemeDefinition[];
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [];
+}
+
+function clampZoom(level: number): number {
+  return Math.round(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, level)) * 100) / 100;
+}
+
+function loadInitialZoom(): number {
+  try {
+    const raw = localStorage.getItem(ZOOM_STORAGE_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (!Number.isNaN(parsed)) return clampZoom(parsed);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 1;
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  connections: [],
+  folders: loadInitialFolders(),
+  newConnectionDefaultFolder: "",
+  activeConnectionId: null,
+  connectedIds: [],
+  connectingIds: [],
+  schemas: {},
+  tableMetadataCache: {},
+  tabs: [],
+  layout: createInitialLayout(),
+  activePaneId: "pane-main",
+  transactionModes: {},
+  readOnlyMap: {},
+  modals: {
+    newConnection: false,
+    driverManager: false,
+    transactionLog: false,
+    globalSearch: false,
+    themePicker: false,
+    about: false,
+  },
+  statusMessage: null,
+  zoomLevel: loadInitialZoom(),
+  themeId: loadInitialTheme(),
+  customThemes: loadCustomThemes(),
+
+  loadConnections: async () => {
+    try {
+      const list = await api.listConnections();
+      set((state) => {
+        const nextActive =
+          state.activeConnectionId &&
+          list.some((c) => c.id === state.activeConnectionId)
+            ? state.activeConnectionId
+            : list[0]?.id ?? null;
+        const nextReadOnly = { ...state.readOnlyMap };
+        const mergedFolders = [...state.folders];
+        for (const conn of list) {
+          if (nextReadOnly[conn.id] === undefined) {
+            nextReadOnly[conn.id] = Boolean(conn.readOnly);
+          }
+          const f = conn.folder?.trim();
+          if (f && !mergedFolders.includes(f)) {
+            mergedFolders.push(f);
+          }
+        }
+        if (mergedFolders.length !== state.folders.length) {
+          saveFoldersToStorage(mergedFolders);
+        }
+        return {
+          connections: list,
+          folders: mergedFolders,
+          activeConnectionId: nextActive,
+          readOnlyMap: nextReadOnly,
+        };
+      });
+    } catch (err) {
+      set({ statusMessage: `Failed to load connections: ${String(err)}` });
+    }
+  },
+
+  createFolder: (name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return false;
+    const state = get();
+    if (
+      state.folders.some((f) => f.toLowerCase() === trimmed.toLowerCase())
+    ) {
+      set({ statusMessage: `Folder "${trimmed}" already exists` });
+      return false;
+    }
+    const next = [...state.folders, trimmed];
+    saveFoldersToStorage(next);
+    set({
+      folders: next,
+      statusMessage: `Created folder "${trimmed}"`,
+    });
+    return true;
+  },
+
+  renameFolder: async (oldName, newName) => {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return false;
+    const state = get();
+    if (
+      state.folders.some(
+        (f) => f !== oldName && f.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      set({ statusMessage: `Folder "${trimmed}" already exists` });
+      return false;
+    }
+    const nextFolders = state.folders.map((f) =>
+      f === oldName ? trimmed : f
+    );
+    saveFoldersToStorage(nextFolders);
+
+    const affected = state.connections.filter(
+      (c) => (c.folder?.trim() || "") === oldName
+    );
+    const updatedConnections = state.connections.map((c) =>
+      (c.folder?.trim() || "") === oldName ? { ...c, folder: trimmed } : c
+    );
+    set({
+      folders: nextFolders,
+      connections: updatedConnections,
+      statusMessage: `Renamed folder "${oldName}" to "${trimmed}"`,
+    });
+
+    for (const conn of affected) {
+      try {
+        await api.saveConnection({ ...conn, folder: trimmed });
+      } catch (err) {
+        set({
+          statusMessage: `Failed to update connection "${conn.name}": ${String(err)}`,
+        });
+      }
+    }
+    return true;
+  },
+
+  deleteFolder: async (name) => {
+    const state = get();
+    const nextFolders = state.folders.filter((f) => f !== name);
+    saveFoldersToStorage(nextFolders);
+
+    const affected = state.connections.filter(
+      (c) => (c.folder?.trim() || "") === name
+    );
+    const updatedConnections = state.connections.map((c) =>
+      (c.folder?.trim() || "") === name ? { ...c, folder: "" } : c
+    );
+    set({
+      folders: nextFolders,
+      connections: updatedConnections,
+      statusMessage:
+        affected.length > 0
+          ? `Deleted folder "${name}" (${affected.length} connection${affected.length > 1 ? "s" : ""} moved to root)`
+          : `Deleted folder "${name}"`,
+    });
+
+    for (const conn of affected) {
+      try {
+        await api.saveConnection({ ...conn, folder: "" });
+      } catch (err) {
+        set({
+          statusMessage: `Failed to update connection "${conn.name}": ${String(err)}`,
+        });
+      }
+    }
+  },
+
+  moveConnectionToFolder: async (connectionId, folder) => {
+    const state = get();
+    const conn = state.connections.find((c) => c.id === connectionId);
+    if (!conn) return;
+    const trimmed = folder.trim();
+    const updated = { ...conn, folder: trimmed };
+    const nextFolders =
+      trimmed && !state.folders.includes(trimmed)
+        ? [...state.folders, trimmed]
+        : state.folders;
+    if (nextFolders !== state.folders) {
+      saveFoldersToStorage(nextFolders);
+    }
+    set({
+      folders: nextFolders,
+      connections: state.connections.map((c) =>
+        c.id === connectionId ? updated : c
+      ),
+      statusMessage: trimmed
+        ? `Moved "${conn.name}" to "${trimmed}"`
+        : `Moved "${conn.name}" to root`,
+    });
+    try {
+      await api.saveConnection(updated);
+    } catch (err) {
+      set({
+        statusMessage: `Failed to move connection: ${String(err)}`,
+      });
+    }
+  },
+
+  openNewConnectionModal: (defaultFolder = "") => {
+    set((s) => ({
+      newConnectionDefaultFolder: defaultFolder,
+      modals: { ...s.modals, newConnection: true },
+    }));
+  },
+
+  setActiveConnectionId: (id) => set({ activeConnectionId: id }),
+
+  connect: async (connectionId) => {
+    const state = get();
+    if (state.connectingIds.includes(connectionId)) return;
+    set({
+      connectingIds: [...state.connectingIds, connectionId],
+      statusMessage: "Connecting...",
+    });
+    try {
+      const schema = await api.connectDb(connectionId);
+      set((s) => ({
+        connectedIds: s.connectedIds.includes(connectionId)
+          ? s.connectedIds
+          : [...s.connectedIds, connectionId],
+        connectingIds: s.connectingIds.filter((id) => id !== connectionId),
+        activeConnectionId: connectionId,
+        schemas: { ...s.schemas, [connectionId]: schema },
+        transactionModes: {
+          ...s.transactionModes,
+          [connectionId]: s.transactionModes[connectionId] ?? "auto",
+        },
+        statusMessage: `Connected to ${schema.databaseName}`,
+      }));
+    } catch (err) {
+      set((s) => ({
+        connectingIds: s.connectingIds.filter((id) => id !== connectionId),
+        statusMessage: `Connection failed: ${String(err)}`,
+      }));
+    }
+  },
+
+  disconnect: async (connectionId) => {
+    try {
+      await api.disconnectDb(connectionId);
+      set((s) => {
+        const nextSchemas = { ...s.schemas };
+        delete nextSchemas[connectionId];
+        return {
+          connectedIds: s.connectedIds.filter((id) => id !== connectionId),
+          schemas: nextSchemas,
+          statusMessage: "Disconnected",
+        };
+      });
+    } catch (err) {
+      set({ statusMessage: `Disconnect failed: ${String(err)}` });
+    }
+  },
+
+  deleteConnection: async (connectionId) => {
+    try {
+      if (get().connectedIds.includes(connectionId)) {
+        await api.disconnectDb(connectionId).catch(() => {});
+      }
+      await api.deleteConnection(connectionId);
+      set((s) => {
+        const connections = s.connections.filter((c) => c.id !== connectionId);
+        const removedTabIds = s.tabs
+          .filter((t) => t.connectionId === connectionId)
+          .map((t) => t.id);
+        const tabs = s.tabs.filter((t) => t.connectionId !== connectionId);
+        let nextLayout = s.layout;
+        for (const tabId of removedTabIds) {
+          nextLayout = removeTabFromLayout(nextLayout, tabId, true);
+        }
+        const nextActivePaneId =
+          findLeaf(nextLayout, s.activePaneId)?.id ?? getFirstLeaf(nextLayout).id;
+        const nextSchemas = { ...s.schemas };
+        delete nextSchemas[connectionId];
+        return {
+          connections,
+          connectedIds: s.connectedIds.filter((id) => id !== connectionId),
+          activeConnectionId:
+            s.activeConnectionId === connectionId
+              ? connections[0]?.id ?? null
+              : s.activeConnectionId,
+          schemas: nextSchemas,
+          tabs,
+          layout: nextLayout,
+          activePaneId: nextActivePaneId,
+        };
+      });
+    } catch (err) {
+      set({ statusMessage: `Delete failed: ${String(err)}` });
+    }
+  },
+
+  refreshSchema: async (connectionId) => {
+    try {
+      const schema = await api.getSchemaMetadata(connectionId);
+      set((s) => ({
+        schemas: { ...s.schemas, [connectionId]: schema },
+        statusMessage: `Refreshed schema for ${schema.databaseName}`,
+      }));
+    } catch (err) {
+      set({ statusMessage: `Schema refresh failed: ${String(err)}` });
+    }
+  },
+
+  loadTableMetadata: async (connectionId, tableName, force = false) => {
+    const key = `${connectionId}::${tableName}`;
+    const existing = get().tableMetadataCache[key];
+    if (existing && !force) return existing;
+    try {
+      const meta = await api.getTableMetadata(connectionId, tableName);
+      set((s) => ({
+        tableMetadataCache: { ...s.tableMetadataCache, [key]: meta },
+      }));
+      return meta;
+    } catch (err) {
+      set({ statusMessage: `Failed to load table metadata: ${String(err)}` });
+      return null;
+    }
+  },
+
+  openTableTab: (connectionId, tableName, paneId, options) => {
+    const id = `table:${connectionId}:${tableName}`;
+    set((s) => {
+      const existing = s.tabs.find((t) => t.id === id);
+      const updatedTabs =
+        existing && options
+          ? s.tabs.map((t) =>
+              t.id === id
+                ? {
+                    ...t,
+                    initialSubTab: options.subTab ?? t.initialSubTab,
+                    initialPropSection:
+                      options.propSection ?? t.initialPropSection,
+                    highlightedIndexName: options.highlightedIndexName,
+                    navNonce: (t.navNonce ?? 0) + 1,
+                  }
+                : t
+            )
+          : s.tabs;
+      if (existing) {
+        const existingLeaf = findLeafContainingTab(s.layout, id);
+        if (existingLeaf) {
+          return {
+            tabs: updatedTabs,
+            layout: updateLeaf(s.layout, existingLeaf.id, (leaf) => ({
+              ...leaf,
+              activeTabId: id,
+            })),
+            activePaneId: existingLeaf.id,
+            activeConnectionId: connectionId,
+          };
+        }
+      }
+      const targetPaneId =
+        (paneId && findLeaf(s.layout, paneId)?.id) ??
+        findLeaf(s.layout, s.activePaneId)?.id ??
+        getFirstLeaf(s.layout).id;
+      const newTab: EditorTab = {
+        id,
+        type: "table",
+        title: tableName,
+        connectionId,
+        tableName,
+        initialSubTab: options?.subTab,
+        initialPropSection: options?.propSection,
+        highlightedIndexName: options?.highlightedIndexName,
+        navNonce: options ? 1 : 0,
+      };
+      return {
+        tabs: existing ? updatedTabs : [...s.tabs, newTab],
+        layout: addTabToPane(s.layout, targetPaneId, id),
+        activePaneId: targetPaneId,
+        activeConnectionId: connectionId,
+      };
+    });
+  },
+
+  openSqlTab: (connectionId, initialSql = "", title, paneId) => {
+    const state = get();
+    const connId =
+      connectionId ??
+      state.activeConnectionId ??
+      state.connectedIds[0] ??
+      state.connections[0]?.id;
+    if (!connId) {
+      set({ statusMessage: "Create or select a connection first" });
+      return;
+    }
+    const id = `sql:${Date.now()}:${sqlCounter}`;
+    const tabTitle = title ?? `Script-${sqlCounter++}.sql`;
+    set((s) => {
+      const targetPaneId =
+        (paneId && findLeaf(s.layout, paneId)?.id) ??
+        findLeaf(s.layout, s.activePaneId)?.id ??
+        getFirstLeaf(s.layout).id;
+      const newTab: EditorTab = {
+        id,
+        type: "sql",
+        title: tabTitle,
+        connectionId: connId,
+        sqlContent: initialSql,
+      };
+      return {
+        tabs: [...s.tabs, newTab],
+        layout: addTabToPane(s.layout, targetPaneId, id),
+        activePaneId: targetPaneId,
+        activeConnectionId: connId,
+      };
+    });
+  },
+
+  openExtensionsTab: (connectionId, paneId) => {
+    const id = `extensions:${connectionId}`;
+    const conn = get().connections.find((c) => c.id === connectionId);
+    set((s) => {
+      const existing = s.tabs.find((t) => t.id === id);
+      if (existing) {
+        const existingLeaf = findLeafContainingTab(s.layout, id);
+        if (existingLeaf) {
+          return {
+            layout: updateLeaf(s.layout, existingLeaf.id, (leaf) => ({
+              ...leaf,
+              activeTabId: id,
+            })),
+            activePaneId: existingLeaf.id,
+            activeConnectionId: connectionId,
+          };
+        }
+      }
+      const targetPaneId =
+        (paneId && findLeaf(s.layout, paneId)?.id) ??
+        findLeaf(s.layout, s.activePaneId)?.id ??
+        getFirstLeaf(s.layout).id;
+      const newTab: EditorTab = {
+        id,
+        type: "extensions",
+        title: `Extensions (${conn?.name ?? connectionId})`,
+        connectionId,
+      };
+      return {
+        tabs: existing ? s.tabs : [...s.tabs, newTab],
+        layout: addTabToPane(s.layout, targetPaneId, id),
+        activePaneId: targetPaneId,
+        activeConnectionId: connectionId,
+      };
+    });
+  },
+
+  closeTab: (tabId) => {
+    set((s) => {
+      const closing = s.tabs.find((t) => t.id === tabId);
+      if (!closing) return s;
+      const nextTabs = s.tabs.filter((t) => t.id !== tabId);
+      const nextLayout = removeTabFromLayout(s.layout, tabId, true);
+      const nextActivePaneId =
+        findLeaf(nextLayout, s.activePaneId)?.id ?? getFirstLeaf(nextLayout).id;
+      return {
+        tabs: nextTabs,
+        layout: nextLayout,
+        activePaneId: nextActivePaneId,
+      };
+    });
+  },
+
+  setActiveTab: (tabId, paneId) => {
+    set((s) => {
+      const tab = s.tabs.find((t) => t.id === tabId);
+      if (!tab) return s;
+      const leaf =
+        (paneId && findLeaf(s.layout, paneId)) ??
+        findLeafContainingTab(s.layout, tabId);
+      if (!leaf) return s;
+      return {
+        activeConnectionId: tab.connectionId,
+        activePaneId: leaf.id,
+        layout: updateLeaf(s.layout, leaf.id, (l) => ({
+          ...l,
+          activeTabId: tabId,
+        })),
+      };
+    });
+  },
+
+  setActivePane: (paneId) => {
+    set((s) => {
+      const leaf = findLeaf(s.layout, paneId);
+      if (!leaf) return s;
+      const activeTab = s.tabs.find((t) => t.id === leaf.activeTabId);
+      return {
+        activePaneId: paneId,
+        ...(activeTab ? { activeConnectionId: activeTab.connectionId } : {}),
+      };
+    });
+  },
+
+  updateTab: (tabId, patch) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, ...patch } : t)),
+    }));
+  },
+
+  dropTabOnPane: (tabId, targetPaneId, position, insertIndex) => {
+    set((s) => {
+      const tab = s.tabs.find((t) => t.id === tabId);
+      if (!tab) return s;
+      if (position === "center") {
+        const nextLayout = moveTabBetweenPanes(
+          s.layout,
+          tabId,
+          targetPaneId,
+          insertIndex
+        );
+        const targetLeaf =
+          findLeaf(nextLayout, targetPaneId) ??
+          findLeafContainingTab(nextLayout, tabId) ??
+          getFirstLeaf(nextLayout);
+        return {
+          layout: nextLayout,
+          activePaneId: targetLeaf.id,
+          activeConnectionId: tab.connectionId,
+        };
+      } else {
+        const { layout: nextLayout, newPaneId } = splitPaneWithTab(
+          s.layout,
+          targetPaneId,
+          tabId,
+          position
+        );
+        const resolvedPaneId =
+          findLeaf(nextLayout, newPaneId)?.id ??
+          findLeafContainingTab(nextLayout, tabId)?.id ??
+          getFirstLeaf(nextLayout).id;
+        return {
+          layout: nextLayout,
+          activePaneId: resolvedPaneId,
+          activeConnectionId: tab.connectionId,
+        };
+      }
+    });
+  },
+
+  splitPane: (direction, paneId) => {
+    set((s) => {
+      const targetId = paneId ?? s.activePaneId;
+      const { layout: nextLayout, newPaneId } = splitPaneEmpty(
+        s.layout,
+        targetId,
+        direction
+      );
+      return {
+        layout: nextLayout,
+        activePaneId: newPaneId,
+      };
+    });
+  },
+
+  resizeSplit: (splitId, ratio) => {
+    set((s) => ({
+      layout: resizeSplitNode(s.layout, splitId, ratio),
+    }));
+  },
+
+  collapseSplits: () => {
+    set((s) => {
+      if (!isSplitLayout(s.layout)) return s;
+      const activeLeaf = findLeaf(s.layout, s.activePaneId);
+      const nextLayout = collapseAllSplits(
+        s.layout,
+        activeLeaf?.activeTabId ?? null
+      );
+      return {
+        layout: nextLayout,
+        activePaneId: nextLayout.id,
+      };
+    });
+  },
+
+  setTransactionMode: async (connectionId, mode) => {
+    try {
+      await api.setTransactionMode(connectionId, mode);
+      set((s) => ({
+        transactionModes: { ...s.transactionModes, [connectionId]: mode },
+        statusMessage: `Transaction mode set to ${mode}`,
+      }));
+    } catch (err) {
+      set({ statusMessage: `Failed to set transaction mode: ${String(err)}` });
+    }
+  },
+
+  toggleReadOnly: (connectionId) => {
+    set((s) => ({
+      readOnlyMap: {
+        ...s.readOnlyMap,
+        [connectionId]: !s.readOnlyMap[connectionId],
+      },
+    }));
+  },
+
+  setModal: (modal, open) => {
+    set((s) => ({
+      modals: { ...s.modals, [modal]: open },
+    }));
+  },
+
+  setStatusMessage: (msg) => set({ statusMessage: msg }),
+
+  setZoomLevel: (level) => {
+    const next = clampZoom(level);
+    try {
+      localStorage.setItem(ZOOM_STORAGE_KEY, String(next));
+    } catch {
+      // ignore storage errors
+    }
+    set({
+      zoomLevel: next,
+      statusMessage: `Zoom: ${Math.round(next * 100)}%`,
+    });
+  },
+
+  zoomIn: () => {
+    get().setZoomLevel(get().zoomLevel + ZOOM_STEP);
+  },
+
+  zoomOut: () => {
+    get().setZoomLevel(get().zoomLevel - ZOOM_STEP);
+  },
+
+  resetZoom: () => {
+    get().setZoomLevel(1);
+  },
+
+  setTheme: (themeId) => {
+    const { customThemes } = get();
+    const resolved = applyThemeToDocument(themeId, customThemes);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeId);
+    } catch {
+      // ignore storage errors
+    }
+    set({
+      themeId,
+      statusMessage: `Theme switched to ${themeId === "system" ? `System (${resolved.name})` : resolved.name}`,
+    });
+  },
+
+  addCustomTheme: (theme) => {
+    const nextCustom = [
+      ...get().customThemes.filter((t) => t.id !== theme.id),
+      theme,
+    ];
+    try {
+      localStorage.setItem(
+        CUSTOM_THEMES_STORAGE_KEY,
+        JSON.stringify(nextCustom)
+      );
+      localStorage.setItem(THEME_STORAGE_KEY, theme.id);
+    } catch {
+      // ignore storage errors
+    }
+    applyThemeToDocument(theme.id, nextCustom);
+    set({
+      customThemes: nextCustom,
+      themeId: theme.id,
+      statusMessage: `Imported & applied theme: ${theme.name}`,
+    });
+  },
+
+  removeCustomTheme: (themeId) => {
+    const nextCustom = get().customThemes.filter((t) => t.id !== themeId);
+    const nextThemeId =
+      get().themeId === themeId ? "ferrodb-dark" : get().themeId;
+    try {
+      localStorage.setItem(
+        CUSTOM_THEMES_STORAGE_KEY,
+        JSON.stringify(nextCustom)
+      );
+      localStorage.setItem(THEME_STORAGE_KEY, nextThemeId);
+    } catch {
+      // ignore storage errors
+    }
+    applyThemeToDocument(nextThemeId, nextCustom);
+    set({
+      customThemes: nextCustom,
+      themeId: nextThemeId,
+      statusMessage: `Removed custom theme`,
+    });
+  },
+}));

@@ -1,0 +1,399 @@
+use crate::db::{create_adapter, AppState};
+use crate::drivers;
+use crate::models::{
+    CellEdit, ConnectionConfig, DistinctValueCount, DriverInfo, ExtensionInfo, QueryHistoryEntry,
+    QueryResult, SchemaMetadata, SearchHit, TableMetadata, TransactionMode,
+};
+use crate::storage;
+use std::collections::HashMap;
+use std::time::Instant;
+use tauri::State;
+use uuid::Uuid;
+
+#[tauri::command]
+pub async fn list_connections() -> Result<Vec<ConnectionConfig>, String> {
+    storage::load_connections()
+}
+
+#[tauri::command]
+pub async fn save_connection(mut config: ConnectionConfig) -> Result<ConnectionConfig, String> {
+    let mut list = storage::load_connections()?;
+    if config.id.trim().is_empty() {
+        config.id = Uuid::new_v4().to_string();
+    }
+    let mut to_store = config.clone();
+    if !to_store.save_password {
+        to_store.password = None;
+    }
+
+    if let Some(existing) = list.iter_mut().find(|c| c.id == to_store.id) {
+        *existing = to_store;
+    } else {
+        list.push(to_store);
+    }
+
+    storage::save_connections(&list)?;
+    Ok(config)
+}
+
+#[tauri::command]
+pub async fn delete_connection(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<(), String> {
+    if let Some(adapter) = state.active_connections.write().await.remove(&connection_id) {
+        adapter.close().await;
+    }
+    let mut list = storage::load_connections()?;
+    list.retain(|c| c.id != connection_id);
+    storage::save_connections(&list)
+}
+
+#[tauri::command]
+pub async fn test_connection(config: ConnectionConfig) -> Result<String, String> {
+    let start = Instant::now();
+    let adapter = create_adapter(&config).await?;
+    let _ = adapter.execute_sql("SELECT 1").await?;
+    adapter.close().await;
+    Ok(format!(
+        "Connected successfully ({} ms)",
+        start.elapsed().as_millis()
+    ))
+}
+
+#[tauri::command]
+pub async fn connect_db(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<SchemaMetadata, String> {
+    let list = storage::load_connections()?;
+    let config = list
+        .into_iter()
+        .find(|c| c.id == connection_id)
+        .ok_or_else(|| format!("Connection '{}' not found", connection_id))?;
+
+    let adapter = create_adapter(&config).await?;
+    let schema = adapter.get_schema_metadata(&connection_id).await?;
+    state
+        .active_connections
+        .write()
+        .await
+        .insert(connection_id.clone(), adapter);
+    state
+        .tx_modes
+        .write()
+        .await
+        .entry(connection_id)
+        .or_insert(TransactionMode::Auto);
+
+    Ok(schema)
+}
+
+#[tauri::command]
+pub async fn disconnect_db(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<(), String> {
+    if let Some(adapter) = state.active_connections.write().await.remove(&connection_id) {
+        adapter.close().await;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn get_schema_metadata(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<SchemaMetadata, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.get_schema_metadata(&connection_id).await
+}
+
+#[tauri::command]
+pub async fn get_table_metadata(
+    state: State<'_, AppState>,
+    connection_id: String,
+    table_name: String,
+) -> Result<TableMetadata, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.get_table_metadata(&table_name).await
+}
+
+#[tauri::command]
+pub async fn query_table_data(
+    state: State<'_, AppState>,
+    connection_id: String,
+    table_name: String,
+    where_clause: Option<String>,
+    order_by: Option<String>,
+    limit: i64,
+    offset: i64,
+) -> Result<QueryResult, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let res = adapter
+        .query_table_data(
+            &table_name,
+            where_clause.as_deref(),
+            order_by.as_deref(),
+            limit,
+            offset,
+        )
+        .await;
+    match &res {
+        Ok(qr) => {
+            state
+                .log_query(
+                    &connection_id,
+                    &qr.sql,
+                    qr.duration_ms,
+                    qr.row_count,
+                    "Success".to_string(),
+                )
+                .await;
+        }
+        Err(err) => {
+            state
+                .log_query(
+                    &connection_id,
+                    &format!("SELECT * FROM {}", table_name),
+                    0,
+                    0,
+                    err.clone(),
+                )
+                .await;
+        }
+    }
+    res
+}
+
+#[tauri::command]
+pub async fn get_distinct_values(
+    state: State<'_, AppState>,
+    connection_id: String,
+    table_name: String,
+    column_name: String,
+) -> Result<Vec<DistinctValueCount>, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.get_distinct_values(&table_name, &column_name).await
+}
+
+#[tauri::command]
+pub async fn execute_sql(
+    state: State<'_, AppState>,
+    connection_id: String,
+    sql: String,
+) -> Result<QueryResult, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let res = adapter.execute_sql(&sql).await;
+    match &res {
+        Ok(qr) => {
+            let rows = qr.affected_rows.map(|a| a as usize).unwrap_or(qr.row_count);
+            state
+                .log_query(
+                    &connection_id,
+                    &sql,
+                    qr.duration_ms,
+                    rows,
+                    "Success".to_string(),
+                )
+                .await;
+        }
+        Err(err) => {
+            state
+                .log_query(&connection_id, &sql, 0, 0, err.clone())
+                .await;
+        }
+    }
+    res
+}
+
+#[tauri::command]
+pub async fn apply_table_edits(
+    state: State<'_, AppState>,
+    connection_id: String,
+    table_name: String,
+    edits: Vec<CellEdit>,
+    inserts: Vec<HashMap<String, serde_json::Value>>,
+    deletes: Vec<HashMap<String, serde_json::Value>>,
+) -> Result<Vec<String>, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let start = Instant::now();
+    let res = adapter
+        .apply_table_edits(&table_name, &edits, &inserts, &deletes)
+        .await;
+    if let Ok(stmts) = &res {
+        for s in stmts {
+            state
+                .log_query(
+                    &connection_id,
+                    s,
+                    start.elapsed().as_millis() as u64,
+                    1,
+                    "Success".to_string(),
+                )
+                .await;
+        }
+    }
+    res
+}
+
+#[tauri::command]
+pub async fn set_transaction_mode(
+    state: State<'_, AppState>,
+    connection_id: String,
+    mode: TransactionMode,
+) -> Result<(), String> {
+    state.tx_modes.write().await.insert(connection_id, mode);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn commit_transaction(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<(), String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.commit().await
+}
+
+#[tauri::command]
+pub async fn rollback_transaction(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<(), String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.rollback().await
+}
+
+#[tauri::command]
+pub async fn get_query_history(
+    state: State<'_, AppState>,
+    connection_id: Option<String>,
+    search: Option<String>,
+) -> Result<Vec<QueryHistoryEntry>, String> {
+    let hist = state.history.read().await;
+    let search_lc = search
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty());
+
+    let mut filtered: Vec<QueryHistoryEntry> = hist
+        .iter()
+        .filter(|entry| {
+            if let Some(cid) = &connection_id {
+                if !cid.is_empty() && &entry.connection_id != cid {
+                    return false;
+                }
+            }
+            if let Some(q) = &search_lc {
+                if !entry.sql.to_lowercase().contains(q)
+                    && !entry.result.to_lowercase().contains(q)
+                    && !entry.query_type.to_lowercase().contains(q)
+                {
+                    return false;
+                }
+            }
+            true
+        })
+        .cloned()
+        .collect();
+
+    filtered.reverse();
+    Ok(filtered)
+}
+
+#[tauri::command]
+pub async fn list_extensions(
+    state: State<'_, AppState>,
+    connection_id: String,
+) -> Result<Vec<ExtensionInfo>, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.list_extensions().await
+}
+
+#[tauri::command]
+pub async fn install_extension(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+    schema: Option<String>,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.install_extension(&name, schema.as_deref()).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn update_extension(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.update_extension(&name).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_extension(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.drop_extension(&name).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn list_drivers() -> Result<Vec<DriverInfo>, String> {
+    drivers::list_drivers()
+}
+
+#[tauri::command]
+pub async fn check_driver_updates() -> Result<Vec<DriverInfo>, String> {
+    drivers::check_driver_updates()
+}
+
+#[tauri::command]
+pub async fn download_or_update_driver(driver_id: String) -> Result<DriverInfo, String> {
+    drivers::download_or_update_driver(&driver_id).await
+}
+
+#[tauri::command]
+pub async fn search_database(
+    state: State<'_, AppState>,
+    connection_ids: Vec<String>,
+    query: String,
+    mode: String,
+    max_rows: i64,
+    case_sensitive: bool,
+) -> Result<Vec<SearchHit>, String> {
+    let saved = storage::load_connections().unwrap_or_default();
+    let name_map: HashMap<String, String> = saved.into_iter().map(|c| (c.id, c.name)).collect();
+
+    let mut all_hits = Vec::new();
+    for cid in connection_ids {
+        if let Ok(adapter) = state.get_adapter(&cid).await {
+            let cname = name_map
+                .get(&cid)
+                .cloned()
+                .unwrap_or_else(|| cid.clone());
+            if let Ok(hits) = adapter
+                .search(&cid, &cname, &query, &mode, max_rows, case_sensitive)
+                .await
+            {
+                all_hits.extend(hits);
+            }
+        }
+    }
+    Ok(all_hits)
+}

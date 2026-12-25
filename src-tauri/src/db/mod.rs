@@ -1,0 +1,254 @@
+pub mod mysql;
+pub mod postgres;
+pub mod sqlite;
+
+use crate::models::{
+    CellEdit, ConnectionConfig, DbEngine, DistinctValueCount, ExtensionInfo, QueryHistoryEntry,
+    QueryResult, SchemaMetadata, SearchHit, TableMetadata, TransactionMode,
+};
+use crate::storage;
+use async_trait::async_trait;
+use chrono::Utc;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use uuid::Uuid;
+
+#[async_trait]
+pub trait DatabaseAdapter: Send + Sync {
+    fn engine(&self) -> DbEngine;
+    async fn get_schema_metadata(&self, connection_id: &str) -> Result<SchemaMetadata, String>;
+    async fn get_table_metadata(&self, table_name: &str) -> Result<TableMetadata, String>;
+    async fn query_table_data(
+        &self,
+        table_name: &str,
+        where_clause: Option<&str>,
+        order_by: Option<&str>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<QueryResult, String>;
+    async fn get_distinct_values(
+        &self,
+        table_name: &str,
+        column_name: &str,
+    ) -> Result<Vec<DistinctValueCount>, String>;
+    async fn execute_sql(&self, sql: &str) -> Result<QueryResult, String>;
+    async fn apply_table_edits(
+        &self,
+        table_name: &str,
+        edits: &[CellEdit],
+        inserts: &[HashMap<String, serde_json::Value>],
+        deletes: &[HashMap<String, serde_json::Value>],
+    ) -> Result<Vec<String>, String>;
+    async fn list_extensions(&self) -> Result<Vec<ExtensionInfo>, String>;
+    async fn install_extension(&self, name: &str, schema: Option<&str>) -> Result<String, String>;
+    async fn update_extension(&self, name: &str) -> Result<String, String>;
+    async fn drop_extension(&self, name: &str) -> Result<String, String>;
+    async fn commit(&self) -> Result<(), String>;
+    async fn rollback(&self) -> Result<(), String>;
+    async fn search(
+        &self,
+        connection_id: &str,
+        connection_name: &str,
+        query: &str,
+        mode: &str,
+        max_rows: i64,
+        case_sensitive: bool,
+    ) -> Result<Vec<SearchHit>, String>;
+    async fn close(&self);
+}
+
+pub struct AppState {
+    pub active_connections: RwLock<HashMap<String, Arc<dyn DatabaseAdapter>>>,
+    pub tx_modes: RwLock<HashMap<String, TransactionMode>>,
+    pub history: RwLock<Vec<QueryHistoryEntry>>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        let initial_history = storage::load_history().unwrap_or_default();
+        Self {
+            active_connections: RwLock::new(HashMap::new()),
+            tx_modes: RwLock::new(HashMap::new()),
+            history: RwLock::new(initial_history),
+        }
+    }
+
+    pub async fn get_adapter(&self, connection_id: &str) -> Result<Arc<dyn DatabaseAdapter>, String> {
+        let map = self.active_connections.read().await;
+        map.get(connection_id)
+            .cloned()
+            .ok_or_else(|| format!("Connection '{}' is not connected", connection_id))
+    }
+
+    pub async fn log_query(
+        &self,
+        connection_id: &str,
+        sql: &str,
+        duration_ms: u64,
+        rows: usize,
+        result: String,
+    ) {
+        let query_type = detect_query_type(sql);
+        let entry = QueryHistoryEntry {
+            id: Uuid::new_v4().to_string(),
+            connection_id: connection_id.to_string(),
+            time: Utc::now().to_rfc3339(),
+            query_type,
+            sql: sql.to_string(),
+            duration_ms,
+            rows,
+            result,
+        };
+        let mut hist = self.history.write().await;
+        hist.push(entry);
+        let _ = storage::save_history(&hist);
+    }
+}
+
+pub async fn create_adapter(config: &ConnectionConfig) -> Result<Arc<dyn DatabaseAdapter>, String> {
+    match config.engine {
+        DbEngine::Sqlite => {
+            let adapter = sqlite::SqliteAdapter::connect(config).await?;
+            Ok(Arc::new(adapter))
+        }
+        DbEngine::Postgres | DbEngine::Redshift => {
+            let adapter = postgres::PostgresAdapter::connect(config).await?;
+            Ok(Arc::new(adapter))
+        }
+        DbEngine::Mysql => {
+            let adapter = mysql::MysqlAdapter::connect(config).await?;
+            Ok(Arc::new(adapter))
+        }
+    }
+}
+
+pub fn detect_query_type(sql: &str) -> String {
+    let first = sql
+        .trim()
+        .split_whitespace()
+        .next()
+        .unwrap_or("SQL")
+        .to_uppercase();
+    match first.as_str() {
+        "SELECT" | "WITH" | "SHOW" | "PRAGMA" | "EXPLAIN" | "DESCRIBE" | "DESC" => {
+            "SELECT".to_string()
+        }
+        "INSERT" => "INSERT".to_string(),
+        "UPDATE" => "UPDATE".to_string(),
+        "DELETE" => "DELETE".to_string(),
+        "CREATE" | "ALTER" | "DROP" | "TRUNCATE" => "DDL".to_string(),
+        "BEGIN" | "COMMIT" | "ROLLBACK" => "TX".to_string(),
+        other => other.to_string(),
+    }
+}
+
+pub fn quote_ident(ident: &str, quote_char: char) -> String {
+    let q = quote_char.to_string();
+    let escaped = ident.replace(&q, &format!("{}{}", q, q));
+    format!("{}{}{}", q, escaped, q)
+}
+
+pub fn sql_literal(val: &serde_json::Value) -> String {
+    match val {
+        serde_json::Value::Null => "NULL".to_string(),
+        serde_json::Value::Bool(b) => {
+            if *b {
+                "TRUE".to_string()
+            } else {
+                "FALSE".to_string()
+            }
+        }
+        serde_json::Value::Number(n) => n.to_string(),
+        serde_json::Value::String(s) => format!("'{}'", s.replace('\'', "''")),
+        other => format!("'{}'", other.to_string().replace('\'', "''")),
+    }
+}
+
+pub fn build_edit_statements(
+    table_name: &str,
+    quote_char: char,
+    edits: &[CellEdit],
+    inserts: &[HashMap<String, serde_json::Value>],
+    deletes: &[HashMap<String, serde_json::Value>],
+) -> Result<Vec<String>, String> {
+    let q_table = quote_ident(table_name, quote_char);
+    let mut statements = Vec::new();
+
+    for edit in edits {
+        if edit.row_primary_key.is_empty() {
+            return Err("Cannot update row without primary key values".to_string());
+        }
+        let q_col = quote_ident(&edit.column, quote_char);
+        let val_sql = sql_literal(&edit.new_value);
+        let where_parts: Vec<String> = edit
+            .row_primary_key
+            .iter()
+            .map(|(k, v)| {
+                let qk = quote_ident(k, quote_char);
+                if v.is_null() {
+                    format!("{} IS NULL", qk)
+                } else {
+                    format!("{} = {}", qk, sql_literal(v))
+                }
+            })
+            .collect();
+        statements.push(format!(
+            "UPDATE {} SET {} = {} WHERE {}",
+            q_table,
+            q_col,
+            val_sql,
+            where_parts.join(" AND ")
+        ));
+    }
+
+    for row in inserts {
+        if row.is_empty() {
+            continue;
+        }
+        let mut cols = Vec::new();
+        let mut vals = Vec::new();
+        for (k, v) in row {
+            cols.push(quote_ident(k, quote_char));
+            vals.push(sql_literal(v));
+        }
+        statements.push(format!(
+            "INSERT INTO {} ({}) VALUES ({})",
+            q_table,
+            cols.join(", "),
+            vals.join(", ")
+        ));
+    }
+
+    for pk in deletes {
+        if pk.is_empty() {
+            return Err("Cannot delete row without primary key values".to_string());
+        }
+        let where_parts: Vec<String> = pk
+            .iter()
+            .map(|(k, v)| {
+                let qk = quote_ident(k, quote_char);
+                if v.is_null() {
+                    format!("{} IS NULL", qk)
+                } else {
+                    format!("{} = {}", qk, sql_literal(v))
+                }
+            })
+            .collect();
+        statements.push(format!(
+            "DELETE FROM {} WHERE {}",
+            q_table,
+            where_parts.join(" AND ")
+        ));
+    }
+
+    Ok(statements)
+}
+
+pub fn matches_query(haystack: &str, query: &str, case_sensitive: bool) -> bool {
+    if case_sensitive {
+        haystack.contains(query)
+    } else {
+        haystack.to_lowercase().contains(&query.to_lowercase())
+    }
+}

@@ -1,0 +1,247 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DbEngine {
+    Postgres,
+    Mysql,
+    Sqlite,
+    Redshift,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransactionMode {
+    Auto,
+    Manual,
+    Smart,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriverStatus {
+    Installed,
+    UpdateAvailable,
+    NotDownloaded,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AdvancedConfig {
+    pub session_role: Option<String>,
+    pub local_client: Option<String>,
+    pub show_all_databases: Option<bool>,
+    pub show_template_databases: Option<bool>,
+    pub use_prepared_statements: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionConfig {
+    pub id: String,
+    pub name: String,
+    pub folder: String,
+    pub engine: DbEngine,
+    pub driver_id: String,
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub database: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub save_password: bool,
+    pub ssl_mode: Option<String>,
+    pub read_only: Option<bool>,
+    pub advanced: Option<AdvancedConfig>,
+    pub driver_properties: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnInfo {
+    pub name: String,
+    pub ordinal: i64,
+    pub data_type: String,
+    pub length: Option<i64>,
+    pub not_null: bool,
+    pub auto_increment: bool,
+    pub default_value: Option<String>,
+    pub is_primary_key: bool,
+    pub is_foreign_key: bool,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyInfo {
+    pub name: String,
+    pub key_type: String,
+    pub columns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignKeyInfo {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub referenced_table: String,
+    pub referenced_columns: Vec<String>,
+    pub on_update: Option<String>,
+    pub on_delete: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IndexInfo {
+    pub name: String,
+    pub table_name: String,
+    pub unique: bool,
+    pub columns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TriggerInfo {
+    pub name: String,
+    pub table_name: String,
+    pub timing: Option<String>,
+    pub event: Option<String>,
+    pub definition: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SequenceInfo {
+    pub name: String,
+    pub current_value: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataTypeInfo {
+    pub name: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableMetadata {
+    pub name: String,
+    pub schema: Option<String>,
+    pub table_type: String,
+    pub description: Option<String>,
+    pub columns: Vec<ColumnInfo>,
+    pub keys: Vec<KeyInfo>,
+    pub foreign_keys: Vec<ForeignKeyInfo>,
+    pub indexes: Vec<IndexInfo>,
+    pub references: Vec<ForeignKeyInfo>,
+    pub triggers: Vec<TriggerInfo>,
+    pub ddl: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionInfo {
+    pub name: String,
+    pub installed: bool,
+    pub installed_version: Option<String>,
+    pub default_version: Option<String>,
+    pub schema: Option<String>,
+    pub status: Option<String>,
+    pub extension_type: Option<String>,
+    pub library: Option<String>,
+    pub license: Option<String>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaMetadata {
+    pub connection_id: String,
+    pub engine: DbEngine,
+    pub database_name: String,
+    pub tables: Vec<String>,
+    pub views: Vec<String>,
+    pub indexes: Vec<IndexInfo>,
+    pub sequences: Vec<SequenceInfo>,
+    pub triggers: Vec<TriggerInfo>,
+    pub data_types: Vec<DataTypeInfo>,
+    pub extensions: Vec<ExtensionInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryColumn {
+    pub name: String,
+    pub data_type: String,
+    pub is_primary_key: Option<bool>,
+    pub is_foreign_key: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryResult {
+    pub columns: Vec<QueryColumn>,
+    pub rows: Vec<Vec<serde_json::Value>>,
+    pub row_count: usize,
+    pub affected_rows: Option<u64>,
+    pub duration_ms: u64,
+    pub sql: String,
+    pub has_more: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistinctValueCount {
+    pub value: Option<String>,
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CellEdit {
+    pub row_primary_key: HashMap<String, serde_json::Value>,
+    pub column: String,
+    pub new_value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueryHistoryEntry {
+    pub id: String,
+    pub connection_id: String,
+    pub time: String,
+    pub query_type: String,
+    pub sql: String,
+    pub duration_ms: u64,
+    pub rows: usize,
+    pub result: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriverInfo {
+    pub id: String,
+    pub name: String,
+    pub engine: DbEngine,
+    pub category: String,
+    pub description: String,
+    pub installed_version: Option<String>,
+    pub latest_version: String,
+    pub status: DriverStatus,
+    pub download_url: String,
+    pub local_path: Option<String>,
+    pub default_port: Option<u16>,
+    pub built_in_native: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchHit {
+    pub connection_id: String,
+    pub connection_name: String,
+    pub object_type: String,
+    pub object_name: String,
+    pub table_name: Option<String>,
+    pub snippet: Option<String>,
+}

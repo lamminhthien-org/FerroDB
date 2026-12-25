@@ -1,0 +1,33 @@
+[package]
+name = "ferrodb"
+version = "0.1.0"
+description = "Fast native database client built with Rust and Tauri"
+authors = ["FerroDB Contributors"]
+license = "Apache-2.0"
+edition = "2021"
+
+[lib]
+name = "ferrodb_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+async-trait = "0.1"
+thiserror = "2"
+anyhow = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+
+# Database drivers
+rusqlite = { version = "0.32", features = ["bundled", "chrono", "serde_json"] }
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "mysql", "chrono", "json", "uuid", "bigdecimal"] }

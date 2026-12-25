@@ -1,0 +1,93 @@
+import { useEffect } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useAppStore } from "./store/useAppStore";
+import { TopToolbar } from "./components/layout/TopToolbar";
+import { LeftSidebar } from "./components/layout/LeftSidebar";
+import { EditorWorkspace } from "./components/layout/EditorWorkspace";
+import { StatusBar } from "./components/layout/StatusBar";
+import { NewConnectionWizard } from "./components/modals/NewConnectionWizard";
+import { DriverManagerModal } from "./components/modals/DriverManagerModal";
+import { TransactionLogModal } from "./components/modals/TransactionLogModal";
+import { GlobalSearchModal } from "./components/modals/GlobalSearchModal";
+import { ThemePickerModal } from "./components/modals/ThemePickerModal";
+import { AboutModal } from "./components/modals/AboutModal";
+import { applyThemeToDocument } from "./themes/themeCatalog";
+
+export default function App() {
+  const loadConnections = useAppStore((s) => s.loadConnections);
+  const modals = useAppStore((s) => s.modals);
+  const zoomLevel = useAppStore((s) => s.zoomLevel);
+  const zoomIn = useAppStore((s) => s.zoomIn);
+  const zoomOut = useAppStore((s) => s.zoomOut);
+  const resetZoom = useAppStore((s) => s.resetZoom);
+  const themeId = useAppStore((s) => s.themeId);
+  const customThemes = useAppStore((s) => s.customThemes);
+
+  useEffect(() => {
+    applyThemeToDocument(themeId, customThemes);
+  }, [themeId, customThemes]);
+
+  useEffect(() => {
+    if (themeId !== "system" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => applyThemeToDocument("system", customThemes);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [themeId, customThemes]);
+
+  useEffect(() => {
+    loadConnections();
+  }, [loadConnections]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await getCurrentWebview().setZoom(zoomLevel);
+      } catch {
+        if (!cancelled) {
+          document.documentElement.style.zoom = String(zoomLevel);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [zoomLevel]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        zoomIn();
+      } else if (e.key === "-") {
+        e.preventDefault();
+        zoomOut();
+      } else if (e.key === "0") {
+        e.preventDefault();
+        resetZoom();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomIn, zoomOut, resetZoom]);
+
+  return (
+    <div className="flex flex-col h-screen w-screen bg-[#1e1e1e] text-[#d4d4d4] select-none overflow-hidden">
+      <TopToolbar />
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <LeftSidebar />
+        <EditorWorkspace />
+      </div>
+      <StatusBar />
+
+      {modals.newConnection && <NewConnectionWizard />}
+      {modals.driverManager && <DriverManagerModal />}
+      {modals.transactionLog && <TransactionLogModal />}
+      {modals.globalSearch && <GlobalSearchModal />}
+      {modals.themePicker && <ThemePickerModal />}
+      {modals.about && <AboutModal />}
+    </div>
+  );
+}

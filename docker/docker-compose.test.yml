@@ -1,0 +1,35 @@
+services:
+  postgres-test:
+    image: postgres:17-alpine
+    container_name: ferrodb-postgres-test
+    ports:
+      - "5439:5432"
+    environment:
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testpass
+      POSTGRES_DB: ferrodb_test
+    volumes:
+      - ./seed/postgres_init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d ferrodb_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mysql-test:
+    image: mysql:8.4
+    container_name: ferrodb-mysql-test
+    ports:
+      - "3309:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_USER: testuser
+      MYSQL_PASSWORD: testpass
+      MYSQL_DATABASE: ferrodb_test
+    volumes:
+      - ./seed/mysql_init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
