@@ -832,6 +832,7 @@ mod tests {
             username: None,
             password: None,
             save_password: false,
+            has_password: false,
             ssl_mode: None,
             read_only: Some(false),
             advanced: None,

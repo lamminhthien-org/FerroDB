@@ -312,6 +312,14 @@ export function LeftSidebar() {
             className="flex-1 overflow-y-auto py-1 text-xs min-h-0"
             onContextMenu={(e) => {
               e.preventDefault();
+              const isEmptyArea =
+                e.target === e.currentTarget ||
+                Boolean((e.target as HTMLElement).closest("[data-empty-area]"));
+              if (!isEmptyArea) {
+                setContextMenu(null);
+                setActiveSubmenu(null);
+                return;
+              }
               setContextMenu({ kind: "empty", x: e.clientX, y: e.clientY });
               setActiveSubmenu(null);
             }}
@@ -485,41 +493,6 @@ export function LeftSidebar() {
                               )}
                             </div>
                             <span className="truncate flex-1">{conn.name}</span>
-                            <div className="hidden group-hover:flex items-center gap-0.5">
-                              {isConnected && (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    refreshSchema(conn.id);
-                                  }}
-                                  title="Refresh Schema"
-                                  className="p-0.5 rounded hover:bg-white/10"
-                                >
-                                  <RefreshCw className="w-3 h-3" />
-                                </button>
-                              )}
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (isConnected) disconnect(conn.id);
-                                  else connect(conn.id);
-                                }}
-                                title={isConnected ? "Disconnect" : "Connect"}
-                                className="p-0.5 rounded hover:bg-white/10 text-[10px] px-1"
-                              >
-                                {isConnected ? "Off" : "On"}
-                              </button>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  deleteConnection(conn.id);
-                                }}
-                                title="Delete Connection"
-                                className="p-0.5 rounded hover:bg-rose-500/30 text-rose-400"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
                           </div>
 
                           {/* Connected Schema Tree */}
@@ -942,41 +915,6 @@ export function LeftSidebar() {
                       )}
                     </div>
                     <span className="truncate flex-1">{conn.name}</span>
-                    <div className="hidden group-hover:flex items-center gap-0.5">
-                      {isConnected && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            refreshSchema(conn.id);
-                          }}
-                          title="Refresh Schema"
-                          className="p-0.5 rounded hover:bg-white/10"
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                        </button>
-                      )}
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (isConnected) disconnect(conn.id);
-                          else connect(conn.id);
-                        }}
-                        title={isConnected ? "Disconnect" : "Connect"}
-                        className="p-0.5 rounded hover:bg-white/10 text-[10px] px-1"
-                      >
-                        {isConnected ? "Off" : "On"}
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteConnection(conn.id);
-                        }}
-                        title="Delete Connection"
-                        className="p-0.5 rounded hover:bg-rose-500/30 text-rose-400"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
                   </div>
 
                   {isOpen && isConnected && schema && (
@@ -1101,7 +1039,10 @@ export function LeftSidebar() {
             {!isCreatingFolder &&
               Object.keys(folderGroups).length === 0 &&
               rootConnections.length === 0 && (
-                <div className="px-3 py-6 text-center text-[11px] text-[#858585]">
+                <div
+                  data-empty-area="true"
+                  className="px-3 py-6 text-center text-[11px] text-[#858585]"
+                >
                   No connections or folders yet.
                   <br />
                   Right-click here to create one.

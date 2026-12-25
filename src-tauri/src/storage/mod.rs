@@ -1,6 +1,26 @@
+pub mod keychain;
+
 use crate::models::{ConnectionConfig, DriverInfo, QueryHistoryEntry};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+#[cfg(unix)]
+fn set_restrictive_dir_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+}
+
+#[cfg(not(unix))]
+fn set_restrictive_dir_permissions(_path: &Path) {}
+
+#[cfg(unix)]
+fn set_restrictive_file_permissions(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn set_restrictive_file_permissions(_path: &Path) {}
 
 pub fn app_data_dir() -> Result<PathBuf, String> {
     let home = dirs::home_dir().ok_or_else(|| "Could not determine home directory".to_string())?;
@@ -8,6 +28,7 @@ pub fn app_data_dir() -> Result<PathBuf, String> {
     if !dir.exists() {
         fs::create_dir_all(&dir).map_err(|e| format!("Failed to create ~/.db-client: {}", e))?;
     }
+    set_restrictive_dir_permissions(&dir);
     Ok(dir)
 }
 
@@ -42,15 +63,44 @@ pub fn load_connections() -> Result<Vec<ConnectionConfig>, String> {
     if content.trim().is_empty() {
         return Ok(Vec::new());
     }
-    serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse connections.json: {}", e))
+    let mut connections: Vec<ConnectionConfig> = serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse connections.json: {}", e))?;
+
+    // Migrate any legacy plaintext passwords into the OS keychain and scrub them from disk.
+    let mut migrated = false;
+    for conn in &mut connections {
+        if let Some(pw) = conn.password.take() {
+            migrated = true;
+            if conn.save_password && !pw.is_empty() {
+                if keychain::set_password(&conn.id, &pw).is_ok() {
+                    conn.has_password = true;
+                }
+            }
+        }
+    }
+    if migrated {
+        let _ = save_connections(&connections);
+    }
+
+    Ok(connections)
 }
 
 pub fn save_connections(connections: &[ConnectionConfig]) -> Result<(), String> {
     let path = connections_file()?;
-    let content = serde_json::to_string_pretty(connections)
+    // Never persist plaintext passwords to disk.
+    let sanitized: Vec<ConnectionConfig> = connections
+        .iter()
+        .map(|c| {
+            let mut copy = c.clone();
+            copy.password = None;
+            copy
+        })
+        .collect();
+    let content = serde_json::to_string_pretty(&sanitized)
         .map_err(|e| format!("Failed to serialize connections: {}", e))?;
-    fs::write(&path, content).map_err(|e| format!("Failed to write connections.json: {}", e))
+    fs::write(&path, content).map_err(|e| format!("Failed to write connections.json: {}", e))?;
+    set_restrictive_file_permissions(&path);
+    Ok(())
 }
 
 pub fn load_history() -> Result<Vec<QueryHistoryEntry>, String> {

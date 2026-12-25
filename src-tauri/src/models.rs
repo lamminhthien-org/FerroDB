@@ -48,8 +48,11 @@ pub struct ConnectionConfig {
     pub port: Option<u16>,
     pub database: String,
     pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
     pub save_password: bool,
+    #[serde(default)]
+    pub has_password: bool,
     pub ssl_mode: Option<String>,
     pub read_only: Option<bool>,
     pub advanced: Option<AdvancedConfig>,

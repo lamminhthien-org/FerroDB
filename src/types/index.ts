@@ -14,6 +14,7 @@ export interface ConnectionConfig {
   username?: string;
   password?: string;
   savePassword: boolean;
+  hasPassword?: boolean;
   sslMode?: string;
   readOnly?: boolean;
   advanced?: {

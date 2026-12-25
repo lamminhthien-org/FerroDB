@@ -646,7 +646,7 @@ export function NewConnectionWizard() {
                           checked={savePassword}
                           onChange={(e) => setSavePassword(e.target.checked)}
                         />
-                        Save password locally
+                        Save password in OS Keychain
                       </label>
                       <label className="flex items-center gap-1.5 text-xs text-[#cccccc]">
                         <input

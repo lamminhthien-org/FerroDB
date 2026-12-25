@@ -21,11 +21,27 @@ pub async fn save_connection(mut config: ConnectionConfig) -> Result<ConnectionC
     if config.id.trim().is_empty() {
         config.id = Uuid::new_v4().to_string();
     }
-    let mut to_store = config.clone();
-    if !to_store.save_password {
-        to_store.password = None;
+
+    let existing_has_password = list
+        .iter()
+        .find(|c| c.id == config.id)
+        .map(|c| c.has_password)
+        .unwrap_or(false);
+
+    let incoming_password = config.password.take().filter(|p| !p.is_empty());
+
+    if !config.save_password {
+        storage::keychain::delete_password(&config.id)?;
+        config.has_password = false;
+    } else if let Some(pw) = incoming_password {
+        storage::keychain::set_password(&config.id, &pw)?;
+        config.has_password = true;
+    } else {
+        // Keep existing keychain password when editing other fields without re-entering password.
+        config.has_password = existing_has_password;
     }
 
+    let to_store = config.clone();
     if let Some(existing) = list.iter_mut().find(|c| c.id == to_store.id) {
         *existing = to_store;
     } else {
@@ -33,6 +49,7 @@ pub async fn save_connection(mut config: ConnectionConfig) -> Result<ConnectionC
     }
 
     storage::save_connections(&list)?;
+    // Return config with password = None so the frontend never retains raw passwords.
     Ok(config)
 }
 
@@ -44,13 +61,22 @@ pub async fn delete_connection(
     if let Some(adapter) = state.active_connections.write().await.remove(&connection_id) {
         adapter.close().await;
     }
+    let _ = storage::keychain::delete_password(&connection_id);
     let mut list = storage::load_connections()?;
     list.retain(|c| c.id != connection_id);
     storage::save_connections(&list)
 }
 
 #[tauri::command]
-pub async fn test_connection(config: ConnectionConfig) -> Result<String, String> {
+pub async fn test_connection(mut config: ConnectionConfig) -> Result<String, String> {
+    if config.password.as_deref().unwrap_or("").is_empty()
+        && !config.id.trim().is_empty()
+        && (config.has_password || config.save_password)
+    {
+        if let Some(pw) = storage::keychain::get_password(&config.id)? {
+            config.password = Some(pw);
+        }
+    }
     let start = Instant::now();
     let adapter = create_adapter(&config).await?;
     let _ = adapter.execute_sql("SELECT 1").await?;
@@ -67,10 +93,14 @@ pub async fn connect_db(
     connection_id: String,
 ) -> Result<SchemaMetadata, String> {
     let list = storage::load_connections()?;
-    let config = list
+    let mut config = list
         .into_iter()
         .find(|c| c.id == connection_id)
         .ok_or_else(|| format!("Connection '{}' not found", connection_id))?;
+
+    if config.password.is_none() && (config.has_password || config.save_password) {
+        config.password = storage::keychain::get_password(&connection_id)?;
+    }
 
     let adapter = create_adapter(&config).await?;
     let schema = adapter.get_schema_metadata(&connection_id).await?;
