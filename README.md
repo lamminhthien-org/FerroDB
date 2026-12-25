@@ -6,9 +6,36 @@ A fast, lightweight, native desktop database client built with **Rust**, **Tauri
 
 - Multi-engine support: **PostgreSQL**, **MySQL**, and **SQLite**
 - Interactive SQL Editor with Monaco Editor, multi-result tabs, and split panes
-- Inline editable Data Grid with filtering, sorting, and pending change previews
-- Table Properties, DDL viewer, and ER Diagram visualization
-- Driver Manager & Connection Wizard
+- Inline editable Data Grid with filtering, sorting, pagination, and pending change previews
+- Table & View Properties, Triggers, DDL viewer, and ER Diagram visualization
+- PostgreSQL Extensions & MySQL Plugins/Components manager
+- Global Search across connected databases & Driver Manager
+
+## Screenshots
+
+### Multi-Database Data Grid & Pagination
+![Data Grid Pagination](docs/screenshots/10-pagination-load-more.png)
+
+### Drag-and-Drop Split Panes (Horizontal + Vertical)
+![Split Panes](docs/screenshots/13-split-panes.png)
+
+### Interactive SQL Editor (`INSERT` / `SELECT`)
+![SQL Editor](docs/screenshots/05-postgres-sql-insert.png)
+
+### ER Diagram Visualization
+![ER Diagram](docs/screenshots/06-er-diagram.png)
+
+### PostgreSQL Extensions & MySQL Plugins Manager
+![PostgreSQL Extensions](docs/screenshots/02-postgres-extensions.png)
+![MySQL Plugins](docs/screenshots/07-mysql-extensions.png)
+
+### View Properties & Table Triggers
+![View Properties](docs/screenshots/03b-postgres-view-properties.png)
+![Table Triggers](docs/screenshots/04-postgres-table-triggers.png)
+
+### Global Search & Driver Manager
+![Global Search](docs/screenshots/12-global-search.png)
+![Driver Manager](docs/screenshots/11-driver-manager.png)
 
 ## Development
 
