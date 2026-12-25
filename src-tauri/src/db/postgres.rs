@@ -6,7 +6,8 @@ use crate::models::{
     DataTypeInfo, DatabasePropertiesInfo, DbEngine, DbRoleInfo, DbSettingInfo, DistinctValueCount,
     EventTriggerInfo, ExtensionInfo, ForeignKeyInfo, IndexInfo, KeyInfo, QueryColumn, QueryResult,
     RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata,
-    SchemaObjectGroup, SearchHit, SequenceInfo, TableMetadata, TriggerInfo, UpdateRoleRequest,
+    SchemaObjectGroup, SearchHit, SequenceInfo, SubscriptionInfo, TableMetadata, TriggerInfo,
+    UpdateRoleRequest, UpdateSubscriptionRequest,
 };
 use async_trait::async_trait;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode};
@@ -467,7 +468,56 @@ impl DatabaseAdapter for PostgresAdapter {
         }
 
         let mut subscriptions = Vec::new();
-        if let Ok(rows) = sqlx::query("SELECT subname FROM pg_subscription ORDER BY subname")
+        let mut subscription_details = Vec::new();
+        if let Ok(rows) = sqlx::query(
+            "SELECT s.subname,
+                    s.subenabled,
+                    s.subconninfo,
+                    s.subslotname,
+                    s.subpublications,
+                    s.subsynccommit,
+                    pg_get_userbyid(s.subowner) AS owner
+             FROM pg_subscription s
+             WHERE s.subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+             ORDER BY s.subname",
+        )
+        .fetch_all(&self.pool)
+        .await
+        {
+            for r in rows {
+                if let Ok(n) = r.try_get::<String, _>("subname") {
+                    let enabled = r.try_get::<bool, _>("subenabled").unwrap_or(false);
+                    let connection_info = r
+                        .try_get::<Option<String>, _>("subconninfo")
+                        .ok()
+                        .flatten();
+                    let slot_name = r
+                        .try_get::<Option<String>, _>("subslotname")
+                        .ok()
+                        .flatten();
+                    let publications = r
+                        .try_get::<Option<Vec<String>>, _>("subpublications")
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    let sync_commit = r
+                        .try_get::<Option<String>, _>("subsynccommit")
+                        .ok()
+                        .flatten();
+                    let owner = r.try_get::<Option<String>, _>("owner").ok().flatten();
+                    subscriptions.push(n.clone());
+                    subscription_details.push(SubscriptionInfo {
+                        name: n,
+                        enabled,
+                        connection_info,
+                        slot_name,
+                        publications,
+                        owner,
+                        sync_commit,
+                    });
+                }
+            }
+        } else if let Ok(rows) = sqlx::query("SELECT subname FROM pg_subscription ORDER BY subname")
             .fetch_all(&self.pool)
             .await
         {
@@ -638,6 +688,7 @@ impl DatabaseAdapter for PostgresAdapter {
             event_trigger_details,
             publications,
             subscriptions,
+            subscription_details,
             tablespaces,
             foreign_data_wrappers,
             foreign_servers,
@@ -2183,6 +2234,121 @@ impl DatabaseAdapter for PostgresAdapter {
         Ok(sql)
     }
 
+    async fn update_subscription(&self, req: &UpdateSubscriptionRequest) -> Result<String, String> {
+        let name = req.name.trim();
+        if name.is_empty() {
+            return Err("Subscription name cannot be empty".to_string());
+        }
+
+        let current: Option<(bool, String, Option<String>, Vec<String>)> = sqlx::query_as(
+            "SELECT subenabled, subconninfo, subslotname, subpublications
+             FROM pg_subscription
+             WHERE subname = $1
+               AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to load subscription '{}': {}", name, e))?;
+
+        let (cur_enabled, cur_conn_info, cur_slot_name, cur_publications) =
+            current.ok_or_else(|| format!("Subscription '{}' not found", name))?;
+
+        let q_name = quote_ident(name, '"');
+        let mut statements: Vec<String> = Vec::new();
+        let target_enabled = req.enabled.unwrap_or(cur_enabled);
+
+        // 1. Disable first if requested (required before clearing slot_name or changing certain options)
+        if !target_enabled && cur_enabled {
+            statements.push(format!("ALTER SUBSCRIPTION {} DISABLE", q_name));
+        }
+
+        // 2. Connection info
+        if let Some(conn_info) = req.connection_info.as_deref().map(str::trim) {
+            if conn_info.is_empty() {
+                return Err("Connection string cannot be empty".to_string());
+            }
+            if conn_info != cur_conn_info {
+                statements.push(format!(
+                    "ALTER SUBSCRIPTION {} CONNECTION '{}'",
+                    q_name,
+                    conn_info.replace('\'', "''")
+                ));
+            }
+        }
+
+        // 3. Publications
+        if let Some(raw_pubs) = &req.publications {
+            let cleaned: Vec<String> = raw_pubs
+                .iter()
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+                .collect();
+            if cleaned.is_empty() {
+                return Err("At least one publication name is required".to_string());
+            }
+            if cleaned != cur_publications {
+                let quoted_pubs = cleaned
+                    .iter()
+                    .map(|p| quote_ident(p, '"'))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                // PostgreSQL requires refresh = false when the subscription is disabled
+                let should_refresh = req.refresh_publication.unwrap_or(false) && target_enabled;
+                statements.push(format!(
+                    "ALTER SUBSCRIPTION {} SET PUBLICATION {} WITH (refresh = {})",
+                    q_name,
+                    quoted_pubs,
+                    if should_refresh { "true" } else { "false" }
+                ));
+            }
+        }
+
+        // 4. Slot name
+        if req.clear_slot_name.unwrap_or(false) {
+            if cur_slot_name.is_some() {
+                statements.push(format!("ALTER SUBSCRIPTION {} SET (slot_name = NONE)", q_name));
+            }
+        } else if let Some(slot) = req.slot_name.as_deref().map(str::trim) {
+            if !slot.is_empty() && cur_slot_name.as_deref() != Some(slot) {
+                statements.push(format!(
+                    "ALTER SUBSCRIPTION {} SET (slot_name = '{}')",
+                    q_name,
+                    slot.replace('\'', "''")
+                ));
+            }
+        }
+
+        // 5. Enable after updates if requested
+        if target_enabled && !cur_enabled {
+            statements.push(format!("ALTER SUBSCRIPTION {} ENABLE", q_name));
+        }
+
+        // 6. Rename last
+        if let Some(new_name) = req.new_name.as_deref().map(str::trim) {
+            if !new_name.is_empty() && new_name != name {
+                statements.push(format!(
+                    "ALTER SUBSCRIPTION {} RENAME TO {}",
+                    q_name,
+                    quote_ident(new_name, '"')
+                ));
+            }
+        }
+
+        if statements.is_empty() {
+            return Ok(String::new());
+        }
+
+        for stmt in &statements {
+            sqlx::query(stmt)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| format!("Failed to update subscription '{}': {}", name, e))?;
+        }
+
+        Ok(statements.join(";\n"))
+    }
+
     async fn drop_subscription(&self, name: &str, cascade: bool) -> Result<String, String> {
         let n = name.trim();
         if n.is_empty() {
@@ -2226,7 +2392,8 @@ impl DatabaseAdapter for PostgresAdapter {
         let row: Option<(bool, String, Option<String>, Vec<String>)> = sqlx::query_as(
             "SELECT subenabled, subconninfo, subslotname, subpublications
              FROM pg_subscription
-             WHERE subname = $1",
+             WHERE subname = $1
+               AND subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
         )
         .bind(n)
         .fetch_optional(&self.pool)

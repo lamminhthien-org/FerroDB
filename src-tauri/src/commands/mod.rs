@@ -5,8 +5,8 @@ use crate::models::{
     CreatePublicationRequest, CreateRoleRequest, CreateSubscriptionRequest,
     CreateTablespaceRequest, CreateTriggerRequest, CreateViewRequest,
     DistinctValueCount, DriverInfo, ExtensionInfo, QueryHistoryEntry, QueryResult, RoleDetailInfo,
-    RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, SearchHit, TableMetadata,
-    TransactionMode, UpdateRoleRequest,
+    RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, ScriptBookmark, SearchHit,
+    TableMetadata, TransactionMode, UpdateRoleRequest, UpdateSubscriptionRequest,
 };
 use crate::storage;
 use std::collections::HashMap;
@@ -857,6 +857,22 @@ pub async fn create_subscription(
 }
 
 #[tauri::command]
+pub async fn update_subscription(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: UpdateSubscriptionRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.update_subscription(&req).await?;
+    if !sql.is_empty() {
+        state
+            .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+            .await;
+    }
+    Ok(sql)
+}
+
+#[tauri::command]
 pub async fn drop_subscription(
     state: State<'_, AppState>,
     connection_id: String,
@@ -896,4 +912,90 @@ pub async fn get_subscription_ddl(
 ) -> Result<String, String> {
     let adapter = state.get_adapter(&connection_id).await?;
     adapter.get_subscription_ddl(&name).await
+}
+
+#[tauri::command]
+pub async fn save_tmp_script_file(file_name: String, content: String) -> Result<String, String> {
+    storage::save_tmp_script_file(&file_name, &content)
+}
+
+#[tauri::command]
+pub async fn write_script_file(path: String, content: String) -> Result<String, String> {
+    storage::write_script_file(&path, &content)
+}
+
+#[tauri::command]
+pub async fn read_script_file(path: String) -> Result<String, String> {
+    storage::read_script_file(&path)
+}
+
+#[tauri::command]
+pub async fn list_script_bookmarks() -> Result<Vec<ScriptBookmark>, String> {
+    storage::load_script_bookmarks()
+}
+
+#[tauri::command]
+pub async fn save_script_bookmark(mut bookmark: ScriptBookmark) -> Result<ScriptBookmark, String> {
+    let mut list = storage::load_script_bookmarks()?;
+    if bookmark.id.trim().is_empty() {
+        bookmark.id = Uuid::new_v4().to_string();
+    }
+    if bookmark.created_at.trim().is_empty() {
+        bookmark.created_at = chrono::Utc::now().to_rfc3339();
+    }
+    if let Some(existing) = list.iter_mut().find(|b| {
+        b.id == bookmark.id
+            || (b.connection_id == bookmark.connection_id
+                && b.database_name == bookmark.database_name
+                && b.file_path == bookmark.file_path)
+    }) {
+        bookmark.id = existing.id.clone();
+        *existing = bookmark.clone();
+    } else {
+        list.push(bookmark.clone());
+    }
+    storage::save_script_bookmarks(&list)?;
+    Ok(bookmark)
+}
+
+#[tauri::command]
+pub async fn delete_script_bookmark(bookmark_id: String) -> Result<(), String> {
+    let mut list = storage::load_script_bookmarks()?;
+    list.retain(|b| b.id != bookmark_id);
+    storage::save_script_bookmarks(&list)
+}
+
+#[tauri::command]
+pub async fn reveal_in_file_manager(path: String) -> Result<(), String> {
+    let target = std::path::Path::new(&path);
+    if !target.exists() {
+        return Err(format!("File not found: {}", path));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-R", &path])
+            .spawn()
+            .map_err(|e| format!("Failed to open Finder: {}", e))?;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{}", path))
+            .spawn()
+            .map_err(|e| format!("Failed to open Explorer: {}", e))?;
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let dir = target.parent().unwrap_or(target);
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open file manager: {}", e))?;
+    }
+
+    Ok(())
 }

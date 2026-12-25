@@ -26,6 +26,8 @@ import { applyThemeToDocument } from "./themes/themeCatalog";
 
 export default function App() {
   const loadConnections = useAppStore((s) => s.loadConnections);
+  const loadScriptBookmarks = useAppStore((s) => s.loadScriptBookmarks);
+  const openSqlFileFromDisk = useAppStore((s) => s.openSqlFileFromDisk);
   const modals = useAppStore((s) => s.modals);
   const installExtensionsConnectionId = useAppStore(
     (s) => s.installExtensionsConnectionId
@@ -58,8 +60,8 @@ export default function App() {
   const closeCreatePublicationModal = useAppStore(
     (s) => s.closeCreatePublicationModal
   );
-  const createSubscriptionConnectionId = useAppStore(
-    (s) => s.createSubscriptionConnectionId
+  const createSubscriptionTarget = useAppStore(
+    (s) => s.createSubscriptionTarget
   );
   const closeCreateSubscriptionModal = useAppStore(
     (s) => s.closeCreateSubscriptionModal
@@ -86,7 +88,8 @@ export default function App() {
 
   useEffect(() => {
     loadConnections();
-  }, [loadConnections]);
+    loadScriptBookmarks();
+  }, [loadConnections, loadScriptBookmarks]);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +114,9 @@ export default function App() {
         e.preventDefault();
         e.stopPropagation();
         closeActiveModalOrTab();
+      } else if (!e.shiftKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        void openSqlFileFromDisk();
       } else if (e.key === "=" || e.key === "+") {
         e.preventDefault();
         zoomIn();
@@ -124,7 +130,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [zoomIn, zoomOut, resetZoom, closeActiveModalOrTab]);
+  }, [zoomIn, zoomOut, resetZoom, closeActiveModalOrTab, openSqlFileFromDisk]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -211,9 +217,10 @@ export default function App() {
           onClose={closeCreatePublicationModal}
         />
       )}
-      {createSubscriptionConnectionId && (
+      {createSubscriptionTarget && (
         <CreateSubscriptionModal
-          connectionId={createSubscriptionConnectionId}
+          connectionId={createSubscriptionTarget.connectionId}
+          editingSubscription={createSubscriptionTarget.editingSubscription}
           onClose={closeCreateSubscriptionModal}
         />
       )}

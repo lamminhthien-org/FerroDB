@@ -17,10 +17,18 @@ import {
   Copy,
   Loader2,
   ExternalLink,
+  Pencil,
+  Power,
+  FileCode2,
+  Eye,
 } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useAppStore } from "../../store/useAppStore";
-import type { DatabasePropSection, EditorTab } from "../../types";
+import type {
+  DatabasePropSection,
+  EditorTab,
+  SubscriptionInfo,
+} from "../../types";
 
 interface DatabasePropertiesTabProps {
   tab: EditorTab;
@@ -81,7 +89,9 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
     openCreateRoleModal,
     openCreateTablespaceModal,
     openCreateEventTriggerModal,
+    openCreateSubscriptionModal,
     openRoleTab,
+    openSqlTab,
     setStatusMessage,
   } = useAppStore();
 
@@ -103,9 +113,23 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
       ? (tab.highlightedTriggerName ?? null)
       : null
   );
+  const [selectedSubscriptionName, setSelectedSubscriptionName] = useState<
+    string | null
+  >(
+    tab.initialDbSection === "subscriptions"
+      ? (tab.highlightedSubscriptionName ?? null)
+      : null
+  );
   const [copiedEventTriggerDdl, setCopiedEventTriggerDdl] = useState(false);
+  const [copiedSubscriptionDdl, setCopiedSubscriptionDdl] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [togglingSub, setTogglingSub] = useState(false);
+  const [subContextMenu, setSubContextMenu] = useState<{
+    sub: SubscriptionInfo | null;
+    x: number;
+    y: number;
+  } | null>(null);
 
   useEffect(() => {
     if (tab.initialDbSection) {
@@ -117,7 +141,32 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
     ) {
       setSelectedEventTriggerName(tab.highlightedTriggerName);
     }
-  }, [tab.initialDbSection, tab.highlightedTriggerName, tab.navNonce]);
+    if (
+      tab.initialDbSection === "subscriptions" &&
+      tab.highlightedSubscriptionName
+    ) {
+      setSelectedSubscriptionName(tab.highlightedSubscriptionName);
+    }
+  }, [
+    tab.initialDbSection,
+    tab.highlightedTriggerName,
+    tab.highlightedSubscriptionName,
+    tab.navNonce,
+  ]);
+
+  useEffect(() => {
+    if (!subContextMenu) return;
+    const close = () => setSubContextMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [subContextMenu]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -253,6 +302,115 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
   };
   const publications = schema?.publications ?? [];
   const subscriptions = schema?.subscriptions ?? [];
+  const subscriptionDetails = schema?.subscriptionDetails ?? [];
+  const subscriptionRows: SubscriptionInfo[] =
+    subscriptionDetails.length > 0
+      ? subscriptionDetails
+      : subscriptions.map((name) => ({
+          name,
+          enabled: true,
+          connectionInfo: null,
+          slotName: null,
+          publications: [],
+          owner: null,
+          syncCommit: null,
+        }));
+  const selectedSubscription =
+    subscriptionRows.find((s) => s.name === selectedSubscriptionName) ?? null;
+
+  const buildSubscriptionDdl = (sub: SubscriptionInfo) => {
+    const pubs =
+      sub.publications.length > 0
+        ? sub.publications.map((p) => `"${p.replace(/"/g, '""')}"`).join(", ")
+        : "";
+    const opts = [`enabled = ${sub.enabled ? "true" : "false"}`];
+    if (sub.slotName) {
+      opts.push(`slot_name = '${sub.slotName.replace(/'/g, "''")}'`);
+    }
+    const conn = (sub.connectionInfo ?? "").replace(/'/g, "''");
+    return `CREATE SUBSCRIPTION "${sub.name.replace(/"/g, '""')}"\n  CONNECTION '${conn}'\n  PUBLICATION ${pubs || "/* none */"}\n  WITH (${opts.join(", ")});`;
+  };
+
+  const handleCopySubscriptionDdl = async () => {
+    if (!selectedSubscription) return;
+    try {
+      await navigator.clipboard.writeText(
+        buildSubscriptionDdl(selectedSubscription)
+      );
+      setCopiedSubscriptionDdl(true);
+      setTimeout(() => setCopiedSubscriptionDdl(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleEditSubscription = (sub: SubscriptionInfo) => {
+    openCreateSubscriptionModal(tab.connectionId, sub);
+  };
+
+  const handleToggleSubscriptionEnabled = async (
+    sub: SubscriptionInfo,
+    enabled: boolean
+  ) => {
+    setTogglingSub(true);
+    try {
+      await api.setSubscriptionEnabled(tab.connectionId, sub.name, enabled);
+      await refreshSchema(tab.connectionId);
+      setStatusMessage(
+        `${enabled ? "Enabled" : "Disabled"} subscription "${sub.name}"`
+      );
+    } catch (err) {
+      setStatusMessage(
+        `Failed to ${enabled ? "enable" : "disable"} subscription "${sub.name}": ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setTogglingSub(false);
+    }
+  };
+
+  const handleDropSubscription = async (subName: string, cascade = false) => {
+    const confirmMsg = cascade
+      ? `Drop subscription "${subName}" CASCADE?`
+      : `Drop subscription "${subName}"?`;
+    if (!window.confirm(confirmMsg)) return;
+    setDropping(true);
+    try {
+      await api.dropSubscription(tab.connectionId, subName, cascade);
+      if (selectedSubscriptionName === subName) {
+        setSelectedSubscriptionName(null);
+      }
+      await refreshSchema(tab.connectionId);
+      setStatusMessage(
+        cascade
+          ? `Dropped subscription "${subName}" (CASCADE)`
+          : `Dropped subscription "${subName}"`
+      );
+    } catch (err) {
+      setStatusMessage(
+        `Failed to drop subscription "${subName}": ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setDropping(false);
+    }
+  };
+
+  const handleViewSubscriptionDdl = async (subName: string) => {
+    try {
+      const ddl = await api.getSubscriptionDdl(tab.connectionId, subName);
+      openSqlTab(tab.connectionId, ddl, `${subName}.sql`);
+    } catch (err) {
+      setStatusMessage(
+        `Failed to load subscription DDL: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    }
+  };
+
   const tablespaces = schema?.tablespaces ?? [];
   const settings = schema?.settings ?? [];
   const roles = schema?.roles ?? [];
@@ -548,6 +706,81 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
             </div>
           )}
 
+          {/* Section-specific toolbar for Subscriptions */}
+          {activeSection === "subscriptions" && (
+            <div className="h-8 px-2 bg-[#252526] border-b border-[#3c3c3c] flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openCreateSubscriptionModal(tab.connectionId)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-white text-[11px] font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Create New Subscription</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedSubscription}
+                onClick={() => {
+                  if (selectedSubscription) {
+                    handleEditSubscription(selectedSubscription);
+                  }
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-[#3e3e42] disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Subscription</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedSubscription || togglingSub}
+                onClick={() => {
+                  if (selectedSubscription) {
+                    void handleToggleSubscriptionEnabled(
+                      selectedSubscription,
+                      !selectedSubscription.enabled
+                    );
+                  }
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-[#3e3e42] disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                {togglingSub ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Power
+                    className={`w-3.5 h-3.5 ${
+                      selectedSubscription?.enabled
+                        ? "text-amber-400"
+                        : "text-emerald-400"
+                    }`}
+                  />
+                )}
+                <span>
+                  {selectedSubscription?.enabled ? "Disable" : "Enable"}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedSubscription || dropping}
+                onClick={() => {
+                  if (selectedSubscription) {
+                    void handleDropSubscription(
+                      selectedSubscription.name,
+                      false
+                    );
+                  }
+                }}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-rose-600/80 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                {dropping ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Drop Subscription</span>
+              </button>
+            </div>
+          )}
+
           <div className="flex-1 overflow-auto">
             {activeSection === "extensions" && (
               <table className="w-full border-collapse text-left">
@@ -806,10 +1039,350 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
             )}
 
             {activeSection === "subscriptions" && (
-              <SimpleNameTable
-                items={subscriptions}
-                emptyText="No subscriptions found."
-              />
+              <div
+                className="flex flex-col h-full min-h-0"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setSubContextMenu({ sub: null, x: e.clientX, y: e.clientY });
+                }}
+              >
+                <div className="flex-1 min-h-0 overflow-auto">
+                  <table className="w-full border-collapse text-left">
+                    <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+                      <tr>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Name
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24">
+                          Status
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Publications
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Slot Name
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Owner
+                        </th>
+                        <th className="px-3 py-1.5 font-medium">Connection</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {subscriptionRows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-4 py-8 text-center text-[#858585]"
+                          >
+                            No subscriptions found.
+                          </td>
+                        </tr>
+                      ) : (
+                        subscriptionRows.map((sub) => {
+                          const selected =
+                            selectedSubscriptionName === sub.name;
+                          return (
+                            <tr
+                              key={sub.name}
+                              onClick={() =>
+                                setSelectedSubscriptionName(sub.name)
+                              }
+                              onDoubleClick={() => handleEditSubscription(sub)}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setSelectedSubscriptionName(sub.name);
+                                setSubContextMenu({
+                                  sub,
+                                  x: e.clientX,
+                                  y: e.clientY,
+                                });
+                              }}
+                              className={`border-b border-[#2a2d2e] cursor-pointer transition-colors ${
+                                selected
+                                  ? "bg-[#094771] text-white"
+                                  : "hover:bg-[#2a2d2e]"
+                              }`}
+                            >
+                              <td className="px-3 py-1 font-mono border-r border-[#2a2d2e]">
+                                {sub.name}
+                              </td>
+                              <td className="px-3 py-1 border-r border-[#2a2d2e]">
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                    sub.enabled
+                                      ? "bg-emerald-500/20 text-emerald-300"
+                                      : "bg-amber-500/20 text-amber-300"
+                                  }`}
+                                >
+                                  {sub.enabled ? "Enabled" : "Disabled"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-1 font-mono text-[11px] border-r border-[#2a2d2e]">
+                                {sub.publications.length > 0
+                                  ? sub.publications.join(", ")
+                                  : "—"}
+                              </td>
+                              <td className="px-3 py-1 font-mono text-[11px] border-r border-[#2a2d2e]">
+                                {sub.slotName || "—"}
+                              </td>
+                              <td className="px-3 py-1 border-r border-[#2a2d2e]">
+                                {sub.owner || "—"}
+                              </td>
+                              <td
+                                className="px-3 py-1 font-mono text-[11px] max-w-[260px] truncate"
+                                title={sub.connectionInfo ?? ""}
+                              >
+                                {sub.connectionInfo || "—"}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {selectedSubscription && (
+                  <div className="border-t border-[#3c3c3c] bg-[#252526] p-3 shrink-0 select-text">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Rss className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span className="font-semibold text-[#e0e0e0] truncate">
+                          Subscription: {selectedSubscription.name}
+                        </span>
+                        <span
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
+                            selectedSubscription.enabled
+                              ? "bg-emerald-500/20 text-emerald-300"
+                              : "bg-amber-500/20 text-amber-300"
+                          }`}
+                        >
+                          {selectedSubscription.enabled
+                            ? "Enabled"
+                            : "Disabled"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleEditSubscription(selectedSubscription)
+                          }
+                          className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[#1e1e1e] border border-[#3c3c3c] hover:bg-[#333337] text-[#d4d4d4] cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3 text-sky-400" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySubscriptionDdl()}
+                          className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[#1e1e1e] border border-[#3c3c3c] hover:bg-[#333337] text-[#d4d4d4] cursor-pointer"
+                        >
+                          {copiedSubscriptionDdl ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Copy DDL</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={dropping}
+                          onClick={() =>
+                            void handleDropSubscription(
+                              selectedSubscription.name,
+                              false
+                            )
+                          }
+                          className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[#1e1e1e] border border-[#3c3c3c] hover:bg-rose-600/80 hover:text-white text-rose-300 cursor-pointer disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Drop</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 text-[11px]">
+                      <div>
+                        <span className="text-[#858585]">Owner: </span>
+                        <span className="text-[#d4d4d4]">
+                          {selectedSubscription.owner || "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#858585]">Slot Name: </span>
+                        <span className="font-mono text-[#d4d4d4]">
+                          {selectedSubscription.slotName || "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#858585]">Sync Commit: </span>
+                        <span className="font-mono text-[#d4d4d4]">
+                          {selectedSubscription.syncCommit || "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#858585]">Publications: </span>
+                        <span className="font-mono text-[#d4d4d4]">
+                          {selectedSubscription.publications.length > 0
+                            ? selectedSubscription.publications.join(", ")
+                            : "—"}
+                        </span>
+                      </div>
+                      <div className="col-span-2 md:col-span-4">
+                        <span className="text-[#858585]">Connection: </span>
+                        <span className="font-mono text-[#d4d4d4] break-all">
+                          {selectedSubscription.connectionInfo || "—"}
+                        </span>
+                      </div>
+                    </div>
+                    <pre className="p-2 rounded bg-[#1e1e1e] border border-[#3c3c3c] font-mono text-[11px] text-[#d4d4d4] whitespace-pre-wrap overflow-auto max-h-36">
+                      {buildSubscriptionDdl(selectedSubscription)}
+                    </pre>
+                  </div>
+                )}
+
+                {subContextMenu && (
+                  <div
+                    style={{
+                      position: "fixed",
+                      left: Math.min(
+                        subContextMenu.x,
+                        window.innerWidth - 220
+                      ),
+                      top: Math.min(
+                        subContextMenu.y,
+                        window.innerHeight - 260
+                      ),
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => e.preventDefault()}
+                    className="z-50 w-52 py-1 rounded-md bg-[#252526] border border-[#454545] shadow-2xl text-xs text-[#d4d4d4] select-none"
+                  >
+                    {subContextMenu.sub ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = subContextMenu.sub!;
+                            setSubContextMenu(null);
+                            setSelectedSubscriptionName(target.name);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>View Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = subContextMenu.sub!;
+                            setSubContextMenu(null);
+                            handleEditSubscription(target);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Edit Subscription</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = subContextMenu.sub!;
+                            setSubContextMenu(null);
+                            void handleViewSubscriptionDdl(target.name);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                        >
+                          <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>View DDL</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = subContextMenu.sub!;
+                            setSubContextMenu(null);
+                            void handleToggleSubscriptionEnabled(
+                              target,
+                              !target.enabled
+                            );
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                        >
+                          <Power
+                            className={`w-3.5 h-3.5 ${
+                              subContextMenu.sub.enabled
+                                ? "text-amber-400"
+                                : "text-emerald-400"
+                            }`}
+                          />
+                          <span>
+                            {subContextMenu.sub.enabled
+                              ? "Disable Subscription"
+                              : "Enable Subscription"}
+                          </span>
+                        </button>
+                        <div className="my-1 border-t border-[#3c3c3c]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = subContextMenu.sub!;
+                            setSubContextMenu(null);
+                            void handleDropSubscription(target.name, false);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left text-rose-300"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                          <span>Drop Subscription</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = subContextMenu.sub!;
+                            setSubContextMenu(null);
+                            void handleDropSubscription(target.name, true);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left text-rose-300"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                          <span>Drop Subscription (CASCADE)</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubContextMenu(null);
+                            openCreateSubscriptionModal(tab.connectionId);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                        >
+                          <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Create New Subscription</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubContextMenu(null);
+                            void handleRefresh();
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5 text-[#cccccc]" />
+                          <span>Refresh</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
 
             {activeSection === "storage" && (

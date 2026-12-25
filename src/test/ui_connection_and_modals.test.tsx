@@ -84,6 +84,18 @@ const pgSchema: SchemaMetadata = {
   ],
   tablespaces: ["pg_default"],
   eventTriggers: ["audit_ddl"],
+  subscriptions: ["sub_orders"],
+  subscriptionDetails: [
+    {
+      name: "sub_orders",
+      enabled: true,
+      connectionInfo: "host=primary port=5432 dbname=appdb user=rep",
+      slotName: "sub_orders_slot",
+      publications: ["pub_main"],
+      owner: "postgres",
+      syncCommit: "off",
+    },
+  ],
   schemas: [
     {
       name: "public",
@@ -158,6 +170,8 @@ const mockStoreState = {
 vi.mock("../store/useAppStore", () => ({
   useAppStore: () => mockStoreState,
   getBaseConnectionId: (id: string) => id.split("::")[0],
+  getScopedDatabaseName: (id: string) =>
+    id.includes("::") ? id.slice(id.indexOf("::") + 2) : null,
   makeDbConnectionId: (baseId: string, dbName: string) => `${baseId}::${dbName}`,
 }));
 
@@ -541,6 +555,31 @@ describe("Connection Wizard, Sidebar, and Modals UI E2E", () => {
         undefined,
         { highlightedTriggerName: "audit_ddl" }
       );
+
+      // Expand Subscriptions, click a subscription to open details, and right-click for Edit/Drop menu
+      const subscriptionsBtn = screen.getByRole("button", {
+        name: /Subscriptions/i,
+      });
+      await user.click(subscriptionsBtn);
+      const subItem = await screen.findByText("sub_orders");
+      await user.click(subItem);
+      expect(mockOpenDatabaseTab).toHaveBeenCalledWith(
+        "pg-1",
+        "subscriptions",
+        undefined,
+        { highlightedSubscriptionName: "sub_orders" }
+      );
+
+      fireEvent.contextMenu(subItem);
+      expect(
+        await screen.findByRole("button", { name: /View Details/i })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Edit Subscription/i })
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Drop Subscription$/i })
+      ).toBeInTheDocument();
     });
   });
 });

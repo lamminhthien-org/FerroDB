@@ -3,6 +3,7 @@ import {
   X,
   Table2,
   FileCode2,
+  FolderOpen,
   Puzzle,
   Database,
   User,
@@ -165,6 +166,7 @@ function LeafPane({
     setActivePane,
     closeTab,
     openSqlTab,
+    openSqlFileFromDisk,
     setModal,
     splitPane,
   } = useAppStore();
@@ -229,7 +231,7 @@ function LeafPane({
                     tab.activeSchema && tabDb
                       ? `${tab.activeSchema}@${tabDb}`
                       : tabDb ?? ""
-                  } — Drag tab to split or reorder`
+                  }${tab.filePath ? `\n${tab.filePath}` : ""} — Drag tab to split or reorder`
                 : "Drag tab to split vertically, horizontally, or reorder";
             return (
               <div
@@ -328,6 +330,13 @@ function LeafPane({
               >
                 <FileCode2 className="w-3.5 h-3.5" />
                 New SQL Script
+              </button>
+              <button
+                onClick={() => void openSqlFileFromDisk(undefined, node.id)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#333337] hover:bg-[#3e3e42] text-[#d4d4d4] text-xs border border-[#454545]"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                Open SQL File
               </button>
               <button
                 onClick={() => setModal("newConnection", true)}

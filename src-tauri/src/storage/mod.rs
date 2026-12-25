@@ -1,6 +1,6 @@
 pub mod keychain;
 
-use crate::models::{ConnectionConfig, DriverInfo, QueryHistoryEntry};
+use crate::models::{ConnectionConfig, DriverInfo, QueryHistoryEntry, ScriptBookmark};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -149,4 +149,88 @@ pub fn save_drivers_state(drivers: &[DriverInfo]) -> Result<(), String> {
     let content = serde_json::to_string_pretty(drivers)
         .map_err(|e| format!("Failed to serialize drivers: {}", e))?;
     fs::write(&path, content).map_err(|e| format!("Failed to write drivers.json: {}", e))
+}
+
+pub fn tmp_scripts_dir() -> Result<PathBuf, String> {
+    let dir = app_data_dir()?.join("tmp-scripts");
+    if !dir.exists() {
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed to create ~/.db-client/tmp-scripts: {}", e))?;
+    }
+    Ok(dir)
+}
+
+fn script_bookmarks_file() -> Result<PathBuf, String> {
+    Ok(app_data_dir()?.join("script_bookmarks.json"))
+}
+
+fn sanitize_script_filename(file_name: &str) -> String {
+    let base = Path::new(file_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("script.sql");
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('.');
+    if trimmed.is_empty() {
+        "script.sql".to_string()
+    } else if trimmed.to_lowercase().ends_with(".sql") {
+        trimmed.to_string()
+    } else {
+        format!("{}.sql", trimmed)
+    }
+}
+
+pub fn save_tmp_script_file(file_name: &str, content: &str) -> Result<String, String> {
+    let dir = tmp_scripts_dir()?;
+    let safe_name = sanitize_script_filename(file_name);
+    let path = dir.join(safe_name);
+    fs::write(&path, content).map_err(|e| format!("Failed to write tmp script file: {}", e))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+pub fn write_script_file(path: &str, content: &str) -> Result<String, String> {
+    let target = PathBuf::from(path);
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create parent directory: {}", e))?;
+        }
+    }
+    fs::write(&target, content)
+        .map_err(|e| format!("Failed to write script file '{}': {}", path, e))?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+pub fn read_script_file(path: &str) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|e| format!("Failed to read script file '{}': {}", path, e))
+}
+
+pub fn load_script_bookmarks() -> Result<Vec<ScriptBookmark>, String> {
+    let path = script_bookmarks_file()?;
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let content = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed to read script_bookmarks.json: {}", e))?;
+    if content.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse script_bookmarks.json: {}", e))
+}
+
+pub fn save_script_bookmarks(bookmarks: &[ScriptBookmark]) -> Result<(), String> {
+    let path = script_bookmarks_file()?;
+    let content = serde_json::to_string_pretty(bookmarks)
+        .map_err(|e| format!("Failed to serialize script bookmarks: {}", e))?;
+    fs::write(&path, content).map_err(|e| format!("Failed to write script_bookmarks.json: {}", e))
 }

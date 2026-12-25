@@ -58,8 +58,8 @@ export function StatusBar() {
         )}
       </div>
 
-      <div className="flex items-center gap-3 shrink-0 opacity-90">
-        <div className="flex items-center gap-0.5 border-r border-white/25 pr-3">
+      <div className="flex items-center gap-3 shrink-0 opacity-90 whitespace-nowrap">
+        <div className="flex items-center gap-0.5 border-r border-white/25 pr-2 sm:pr-3">
           <button
             onClick={zoomOut}
             title="Zoom Out (Cmd/Ctrl -)"
@@ -82,12 +82,12 @@ export function StatusBar() {
             <ZoomIn className="w-3 h-3" />
           </button>
         </div>
-        <span className="flex items-center gap-1">
-          <Clock className="w-3 h-3" />
+        <span className="hidden md:flex items-center gap-1">
+          <Clock className="w-3 h-3 shrink-0" />
           {timezone}
         </span>
-        <span className="flex items-center gap-1">
-          <Globe className="w-3 h-3" />
+        <span className="hidden sm:flex items-center gap-1">
+          <Globe className="w-3 h-3 shrink-0" />
           {locale}
         </span>
       </div>

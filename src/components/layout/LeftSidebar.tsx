@@ -40,13 +40,20 @@ import {
   Sigma,
   Braces,
   FileSpreadsheet,
+  Save,
 } from "lucide-react";
-import { useAppStore, makeDbConnectionId, getBaseConnectionId } from "../../store/useAppStore";
+import {
+  useAppStore,
+  makeDbConnectionId,
+  getBaseConnectionId,
+  getScopedDatabaseName,
+} from "../../store/useAppStore";
 import type {
   ConnectionConfig,
   ColumnInfo,
   SchemaMetadata,
   SchemaObjectGroup,
+  ScriptBookmark,
 } from "../../types";
 
 function getColumnBadge(col: ColumnInfo): { label: string; color: string } {
@@ -106,7 +113,9 @@ type ContextMenuState =
   | { kind: "publications"; conn: ConnectionConfig; x: number; y: number }
   | { kind: "publication"; conn: ConnectionConfig; pubName: string; x: number; y: number }
   | { kind: "subscriptions"; conn: ConnectionConfig; x: number; y: number }
-  | { kind: "subscription"; conn: ConnectionConfig; subName: string; x: number; y: number };
+  | { kind: "subscription"; conn: ConnectionConfig; subName: string; x: number; y: number }
+  | { kind: "scripts"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "scriptBookmark"; bookmark: ScriptBookmark; x: number; y: number };
 
 export function LeftSidebar() {
   const {
@@ -119,6 +128,7 @@ export function LeftSidebar() {
     showConnectionErrorPopup,
     schemas,
     tableMetadataCache,
+    scriptBookmarks,
     loadConnections,
     createFolder,
     renameFolder,
@@ -146,6 +156,11 @@ export function LeftSidebar() {
     openDatabaseTab,
     openRoleTab,
     openSqlTab,
+    openSqlFileFromDisk,
+    openBookmarkedScript,
+    saveBookmarkedScriptAs,
+    revealScriptInFinder,
+    removeScriptBookmark,
     openCreatePublicationModal,
     openCreateSubscriptionModal,
   } = useAppStore();
@@ -855,6 +870,110 @@ export function LeftSidebar() {
     );
   };
 
+  const renderScriptsBranch = (
+    conn: ConnectionConfig,
+    schema: SchemaMetadata
+  ) => {
+    const baseConnId = getBaseConnectionId(conn.id);
+    const dbName =
+      getScopedDatabaseName(conn.id) ?? schema.databaseName ?? conn.database;
+    const dbScripts = (scriptBookmarks ?? []).filter(
+      (b) =>
+        b.connectionId === baseConnId &&
+        (!b.databaseName || b.databaseName === dbName)
+    );
+    const branchKey = `${conn.id}:scripts`;
+    const isOpen = Boolean(expanded[branchKey]);
+
+    return (
+      <div>
+        <div
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "scripts",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+            setActiveSubmenu(null);
+          }}
+          className="group flex items-center gap-1.5 pl-5 pr-2 py-0.5 hover:bg-[#2a2d2e] text-[#cccccc] cursor-pointer"
+          onClick={() => toggle(branchKey)}
+        >
+          {isOpen ? (
+            <ChevronDown className="w-3 h-3 text-[#858585] shrink-0" />
+          ) : (
+            <ChevronRight className="w-3 h-3 text-[#858585] shrink-0" />
+          )}
+          {isOpen ? (
+            <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          ) : (
+            <Folder className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          )}
+          <span className="truncate flex-1">Scripts</span>
+          <button
+            type="button"
+            title="Create Script in Scripts Folder"
+            onClick={(e) => {
+              e.stopPropagation();
+              openSqlTab(conn.id);
+            }}
+            className="p-0.5 rounded hover:bg-[#3e3e42] text-[#969696] hover:text-white opacity-0 group-hover:opacity-100 transition-opacity"
+          >
+            <Plus className="w-3 h-3" />
+          </button>
+          <span className="text-[10px] text-[#7a7a7a]">{dbScripts.length}</span>
+        </div>
+
+        {isOpen && (
+          <div>
+            {dbScripts.length === 0 ? (
+              <div className="pl-10 pr-2 py-0.5 text-[11px] text-[#7a7a7a] italic">
+                No bookmarked scripts
+              </div>
+            ) : (
+              dbScripts.map((bm) => (
+                <div
+                  key={bm.id}
+                  onClick={() => void openBookmarkedScript(bm)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      kind: "scriptBookmark",
+                      bookmark: bm,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                    setActiveSubmenu(null);
+                  }}
+                  title={bm.filePath}
+                  className="group flex items-center gap-1.5 pl-10 pr-2 py-0.5 text-[11px] text-[#d4d4d4] hover:bg-[#2a2d2e] cursor-pointer"
+                >
+                  <FileCode2 className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span className="truncate flex-1">{bm.name}</span>
+                  <button
+                    type="button"
+                    title="Remove Bookmark"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void removeScriptBookmark(bm.id);
+                    }}
+                    className="p-0.5 rounded hover:bg-red-500/20 text-[#858585] hover:text-red-300 opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderPostgresTree = (conn: ConnectionConfig, schema: SchemaMetadata) => {
     const installedExtensions = schema.extensions.filter((e) => e.installed);
     const eventTriggers = schema.eventTriggers ?? [];
@@ -989,6 +1108,11 @@ export function LeftSidebar() {
           {subscriptions.map((sub) => (
             <div
               key={sub}
+              onClick={() =>
+                openDatabaseTab(conn.id, "subscriptions", undefined, {
+                  highlightedSubscriptionName: sub,
+                })
+              }
               onContextMenu={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -1001,6 +1125,7 @@ export function LeftSidebar() {
                 });
                 setActiveSubmenu(null);
               }}
+              title={`View subscription ${sub}`}
               className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
             >
               {sub}
@@ -1222,6 +1347,9 @@ export function LeftSidebar() {
             </div>
           ))}
         </TreeBranch>
+
+        {/* Bookmarked Scripts */}
+        {renderScriptsBranch(conn, schema)}
       </>
     );
   };
@@ -1407,6 +1535,9 @@ export function LeftSidebar() {
             </span>
           </button>
         )}
+
+        {/* Bookmarked Scripts */}
+        {renderScriptsBranch(conn, schema)}
       </>
     );
   };
@@ -2740,6 +2871,47 @@ export function LeftSidebar() {
             <>
               <button
                 type="button"
+                onClick={() => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  openDatabaseTab(conn.id, "subscriptions", undefined, {
+                    highlightedSubscriptionName: subName,
+                  });
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>View Details</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  const detail = schemas[conn.id]?.subscriptionDetails?.find(
+                    (s) => s.name === subName
+                  ) ?? {
+                    name: subName,
+                    enabled: true,
+                    connectionInfo: null,
+                    slotName: null,
+                    publications: [],
+                    owner: null,
+                    syncCommit: null,
+                  };
+                  openCreateSubscriptionModal(conn.id, detail);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Pencil className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Edit Subscription</span>
+                </span>
+              </button>
+              <button
+                type="button"
                 onClick={async () => {
                   const { conn, subName } = contextMenu;
                   setContextMenu(null);
@@ -2766,6 +2938,7 @@ export function LeftSidebar() {
                   setContextMenu(null);
                   try {
                     await api.setSubscriptionEnabled(conn.id, subName, true);
+                    await refreshSchema(conn.id);
                     setStatusMessage(`Enabled subscription "${subName}"`);
                   } catch (err) {
                     setStatusMessage(
@@ -2787,6 +2960,7 @@ export function LeftSidebar() {
                   setContextMenu(null);
                   try {
                     await api.setSubscriptionEnabled(conn.id, subName, false);
+                    await refreshSchema(conn.id);
                     setStatusMessage(`Disabled subscription "${subName}"`);
                   } catch (err) {
                     setStatusMessage(
@@ -3074,6 +3248,89 @@ export function LeftSidebar() {
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Drop View</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "scripts" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const connId = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openSqlTab(connId);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <Plus className="w-3.5 h-3.5 text-amber-400" />
+                <span>New SQL Script</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const connId = contextMenu.conn.id;
+                  setContextMenu(null);
+                  void openSqlFileFromDisk(connId);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+                <span>Open SQL File...</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "scriptBookmark" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const bm = contextMenu.bookmark;
+                  setContextMenu(null);
+                  void openBookmarkedScript(bm);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <FileCode2 className="w-3.5 h-3.5 text-amber-400" />
+                <span>Open Script</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const bm = contextMenu.bookmark;
+                  setContextMenu(null);
+                  void revealScriptInFinder(bm);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
+                <span>Open in Finder</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const bm = contextMenu.bookmark;
+                  setContextMenu(null);
+                  void saveBookmarkedScriptAs(bm);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <Save className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Save as File...</span>
+              </button>
+              <div className="my-1 border-t border-[#3c3c3c]" />
+              <button
+                type="button"
+                onClick={() => {
+                  const bmId = contextMenu.bookmark.id;
+                  setContextMenu(null);
+                  void removeScriptBookmark(bmId);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-red-900/60 text-red-300 text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Remove Bookmark</span>
               </button>
             </>
           )}

@@ -19,10 +19,12 @@ import type {
   RolePermissionEntry,
   RolePermissionUpdateRequest,
   SchemaMetadata,
+  ScriptBookmark,
   SearchHit,
   TableMetadata,
   TransactionMode,
   UpdateRoleRequest,
+  UpdateSubscriptionRequest,
 } from "../types";
 
 export const api = {
@@ -244,6 +246,8 @@ export const api = {
     invoke<string>("get_publication_ddl", { connectionId, name }),
   createSubscription: (connectionId: string, req: CreateSubscriptionRequest) =>
     invoke<string>("create_subscription", { connectionId, req }),
+  updateSubscription: (connectionId: string, req: UpdateSubscriptionRequest) =>
+    invoke<string>("update_subscription", { connectionId, req }),
   dropSubscription: (connectionId: string, name: string, cascade?: boolean) =>
     invoke<string>("drop_subscription", {
       connectionId,
@@ -262,4 +266,20 @@ export const api = {
     }),
   getSubscriptionDdl: (connectionId: string, name: string) =>
     invoke<string>("get_subscription_ddl", { connectionId, name }),
+
+  // SQL Script Files & Bookmarks
+  saveTmpScriptFile: (fileName: string, content: string) =>
+    invoke<string>("save_tmp_script_file", { fileName, content }),
+  writeScriptFile: (path: string, content: string) =>
+    invoke<string>("write_script_file", { path, content }),
+  readScriptFile: (path: string) =>
+    invoke<string>("read_script_file", { path }),
+  listScriptBookmarks: () =>
+    invoke<ScriptBookmark[]>("list_script_bookmarks"),
+  saveScriptBookmark: (bookmark: ScriptBookmark) =>
+    invoke<ScriptBookmark>("save_script_bookmark", { bookmark }),
+  deleteScriptBookmark: (bookmarkId: string) =>
+    invoke<void>("delete_script_bookmark", { bookmarkId }),
+  revealInFileManager: (path: string) =>
+    invoke<void>("reveal_in_file_manager", { path }),
 };

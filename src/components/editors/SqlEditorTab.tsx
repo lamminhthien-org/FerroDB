@@ -26,6 +26,11 @@ import {
   ChevronDown,
   Server,
   RefreshCw,
+  Save,
+  SaveAll,
+  FolderOpen,
+  Bookmark,
+  BookmarkCheck,
 } from "lucide-react";
 import { api } from "../../api/tauri";
 import type {
@@ -115,9 +120,16 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const connectedIds = useAppStore((s) => s.connectedIds) ?? [];
   const schemasMap = useAppStore((s) => s.schemas) ?? {};
   const tableMetadataCache = useAppStore((s) => s.tableMetadataCache) ?? {};
+  const scriptBookmarks = useAppStore((s) => s.scriptBookmarks) ?? [];
   const connect = useAppStore((s) => s.connect);
   const setSqlTabContext = useAppStore((s) => s.setSqlTabContext);
   const refreshSchema = useAppStore((s) => s.refreshSchema);
+  const updateTab = useAppStore((s) => s.updateTab);
+  const saveSqlTab = useAppStore((s) => s.saveSqlTab);
+  const saveSqlTabAs = useAppStore((s) => s.saveSqlTabAs);
+  const openSqlFileFromDisk = useAppStore((s) => s.openSqlFileFromDisk);
+  const bookmarkSqlScript = useAppStore((s) => s.bookmarkSqlScript);
+  const removeScriptBookmark = useAppStore((s) => s.removeScriptBookmark);
 
   const monacoTheme = resolveTheme(themeId, customThemes).isLight
     ? "vs"
@@ -141,6 +153,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const [connMenuOpen, setConnMenuOpen] = useState(false);
   const [chooseDbModalOpen, setChooseDbModalOpen] = useState(false);
   const [isSwitchingContext, setIsSwitchingContext] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [localSchemaMeta, setLocalSchemaMeta] = useState<SchemaMetadata | null>(
     null
   );
@@ -393,6 +406,77 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     executeStatementRef.current = executeStatement;
   }, [executeStatement]);
 
+  const existingBookmark = useMemo(() => {
+    if (!tab.filePath) return null;
+    return (
+      scriptBookmarks.find(
+        (b) =>
+          b.filePath === tab.filePath &&
+          b.connectionId === baseConnId &&
+          b.databaseName === effectiveDbName
+      ) ?? null
+    );
+  }, [scriptBookmarks, tab.filePath, baseConnId, effectiveDbName]);
+
+  const handleSave = useCallback(async () => {
+    if (!saveSqlTab) return;
+    setIsSaving(true);
+    try {
+      const currentSql = editorRef.current?.getModel()?.getValue() ?? sql;
+      await saveSqlTab(tab.id, currentSql);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [saveSqlTab, sql, tab.id]);
+
+  const handleSaveAs = useCallback(async () => {
+    if (!saveSqlTabAs) return;
+    setIsSaving(true);
+    try {
+      const currentSql = editorRef.current?.getModel()?.getValue() ?? sql;
+      await saveSqlTabAs(tab.id, currentSql);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [saveSqlTabAs, sql, tab.id]);
+
+  const handleToggleBookmark = useCallback(async () => {
+    if (existingBookmark) {
+      await removeScriptBookmark?.(existingBookmark.id);
+      return;
+    }
+    if (!bookmarkSqlScript) return;
+    const currentSql = editorRef.current?.getModel()?.getValue() ?? sql;
+    await bookmarkSqlScript({
+      tabId: tab.id,
+      name: tab.title,
+      filePath: tab.filePath,
+      content: currentSql,
+      connectionId: baseConnId,
+      databaseName: effectiveDbName,
+    });
+  }, [
+    existingBookmark,
+    removeScriptBookmark,
+    bookmarkSqlScript,
+    sql,
+    tab.id,
+    tab.title,
+    tab.filePath,
+    baseConnId,
+    effectiveDbName,
+  ]);
+
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => {
+    handleSaveRef.current = handleSave;
+  }, [handleSave]);
+
+  const handleSaveAsRef = useRef(handleSaveAs);
+  useEffect(() => {
+    handleSaveAsRef.current = handleSaveAs;
+  }, [handleSaveAs]);
+
   const handleEditorMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
@@ -401,6 +485,19 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
       void executeStatementRef.current();
     });
+
+    // Register Cmd/Ctrl + S to save script
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      void handleSaveRef.current();
+    });
+
+    // Register Cmd/Ctrl + Shift + S to save script as
+    editor.addCommand(
+      monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyS,
+      () => {
+        void handleSaveAsRef.current();
+      }
+    );
 
     // Register schema- and column-aware SQL completion provider scoped to this editor model
     completionDisposableRef.current?.dispose();
@@ -476,6 +573,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
               label: item.label,
               kind: kindMap[item.kind],
               insertText: item.insertText,
+              filterText: item.filterText,
               detail: item.detail,
               documentation: item.documentation,
               sortText: item.sortText,
@@ -491,11 +589,13 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     const formatted = formatSql(current);
     setSql(formatted);
     editorRef.current?.setValue(formatted);
+    updateTab?.(tab.id, { sqlContent: formatted, dirty: true });
   };
 
   const handleClear = () => {
     setSql("");
     editorRef.current?.setValue("");
+    updateTab?.(tab.id, { sqlContent: "", dirty: true });
     setError(null);
     setScriptSummary(null);
   };
@@ -674,7 +774,11 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
           defaultLanguage="sql"
           theme={monacoTheme}
           value={sql}
-          onChange={(val) => setSql(val ?? "")}
+          onChange={(val) => {
+            const nextVal = val ?? "";
+            setSql(nextVal);
+            updateTab?.(tab.id, { sqlContent: nextVal, dirty: true });
+          }}
           onMount={handleEditorMount}
           options={{
             minimap: { enabled: false },
@@ -1135,12 +1239,25 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#1e1f22] text-[#dfe1e5] select-none overflow-hidden">
+    <div
+      onKeyDown={(e) => {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.shiftKey) {
+            void handleSaveAs();
+          } else {
+            void handleSave();
+          }
+        }
+      }}
+      className="flex flex-col h-full w-full bg-[#1e1f22] text-[#dfe1e5] select-none overflow-hidden"
+    >
       {/* DBeaver-style SQL Context Bar: Active Connection (Host) & Database/Schema */}
-      <div className="flex items-center justify-between gap-2 px-2.5 h-8 bg-[#2b2d30] border-b border-[#393b40] text-xs shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 px-2.5 h-8 bg-[#2b2d30] border-b border-[#393b40] text-xs shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {/* Connection / DB Host Selector */}
-          <div className="relative" ref={connMenuRef}>
+          <div className="relative min-w-0 shrink" ref={connMenuRef}>
             <button
               type="button"
               onClick={() => setConnMenuOpen((v) => !v)}
@@ -1149,7 +1266,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
                   ? `Connection: ${activeConn.name}${hostLabel ? ` (${hostLabel})` : ""} — click to switch`
                   : "Select Connection"
               }
-              className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#1e1f22] hover:bg-[#35373b] border border-[#393b40] text-[#dfe1e5] transition-colors max-w-[260px]"
+              className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#1e1f22] hover:bg-[#35373b] border border-[#393b40] text-[#dfe1e5] transition-colors max-w-[240px] min-w-0 whitespace-nowrap"
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -1226,7 +1343,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
             type="button"
             onClick={() => setChooseDbModalOpen(true)}
             title="Choose Database/Schema for this SQL script and autocomplete"
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#1e1f22] hover:bg-[#35373b] border border-[#393b40] text-[#dfe1e5] transition-colors max-w-[260px]"
+            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#1e1f22] hover:bg-[#35373b] border border-[#393b40] text-[#dfe1e5] transition-colors max-w-[220px] min-w-0 shrink whitespace-nowrap"
           >
             {effectiveSchema ? (
               <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1251,10 +1368,85 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
               className={`w-3.5 h-3.5 ${isSwitchingContext ? "animate-spin" : ""}`}
             />
           </button>
+
+          <div className="w-px h-4 bg-[#393b40] mx-0.5 shrink-0" />
+
+          {/* Script File Actions: Open, Save, Save As, Bookmark */}
+          <button
+            type="button"
+            onClick={() => void openSqlFileFromDisk?.(tab.connectionId)}
+            title="Open SQL File (Cmd/Ctrl+O)"
+            className="flex items-center gap-1 px-1.5 py-1 rounded hover:bg-[#393b40] text-[#bcbec4] hover:text-[#dfe1e5] transition-colors shrink-0 whitespace-nowrap"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="hidden xl:inline">Open</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={isSaving}
+            title={
+              tab.filePath
+                ? `Save Script (Cmd/Ctrl+S)\n${tab.filePath}`
+                : "Save Script (Cmd/Ctrl+S)"
+            }
+            className={`flex items-center gap-1 px-1.5 py-1 rounded transition-colors shrink-0 whitespace-nowrap disabled:opacity-40 ${
+              tab.dirty
+                ? "bg-[#3574f0]/20 text-[#6cb6ff] hover:bg-[#3574f0]/30"
+                : "hover:bg-[#393b40] text-[#bcbec4] hover:text-[#dfe1e5]"
+            }`}
+          >
+            <Save className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">Save</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSaveAs()}
+            disabled={isSaving}
+            title="Save Script As... (Cmd/Ctrl+Shift+S)"
+            className="flex items-center gap-1 px-1.5 py-1 rounded hover:bg-[#393b40] text-[#bcbec4] hover:text-[#dfe1e5] disabled:opacity-40 transition-colors shrink-0 whitespace-nowrap"
+          >
+            <SaveAll className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">Save As</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleBookmark()}
+            title={
+              existingBookmark
+                ? "Bookmarked in Scripts folder (click to remove)"
+                : "Bookmark script to Scripts folder in database tree"
+            }
+            className={`flex items-center gap-1 px-1.5 py-1 rounded transition-colors shrink-0 whitespace-nowrap ${
+              existingBookmark
+                ? "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
+                : "hover:bg-[#393b40] text-[#bcbec4] hover:text-[#dfe1e5]"
+            }`}
+          >
+            {existingBookmark ? (
+              <BookmarkCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            ) : (
+              <Bookmark className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="hidden 2xl:inline">
+              {existingBookmark ? "Bookmarked" : "Bookmark"}
+            </span>
+          </button>
         </div>
 
-        {/* Right side: Engine & Schema summary hint */}
+        {/* Right side: Tmp indicator, Engine & Schema summary hint */}
         <div className="hidden md:flex items-center gap-2 text-[11px] text-[#858585] shrink-0">
+          {tab.isTempFile && (
+            <span
+              title={tab.filePath ? `Temporary file: ${tab.filePath}` : "Temporary script file"}
+              className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px]"
+            >
+              tmp
+            </span>
+          )}
           {effectiveMeta && (
             <span>
               {(() => {

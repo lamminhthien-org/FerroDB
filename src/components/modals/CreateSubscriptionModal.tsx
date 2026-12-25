@@ -1,30 +1,52 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X, Rss, Loader2, AlertCircle } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useAppStore } from "../../store/useAppStore";
+import type { SubscriptionInfo } from "../../types";
 
 interface CreateSubscriptionModalProps {
   connectionId: string | null;
+  editingSubscription?: SubscriptionInfo | null;
   onClose: () => void;
 }
 
 export function CreateSubscriptionModal({
   connectionId,
+  editingSubscription = null,
   onClose,
 }: CreateSubscriptionModalProps) {
   const { refreshSchema, setStatusMessage } = useAppStore();
+  const isEditing = Boolean(editingSubscription);
 
-  const [name, setName] = useState("");
+  const [name, setName] = useState(editingSubscription?.name ?? "");
   const [connectionInfo, setConnectionInfo] = useState(
-    "host=localhost port=5432 dbname=postgres user=postgres password="
+    editingSubscription?.connectionInfo ??
+      "host=localhost port=5432 dbname=postgres user=postgres password="
   );
-  const [publicationsInput, setPublicationsInput] = useState("");
-  const [enabled, setEnabled] = useState(true);
+  const [publicationsInput, setPublicationsInput] = useState(
+    editingSubscription ? editingSubscription.publications.join(", ") : ""
+  );
+  const [enabled, setEnabled] = useState(editingSubscription?.enabled ?? true);
   const [copyData, setCopyData] = useState(true);
   const [createSlot, setCreateSlot] = useState(true);
-  const [slotName, setSlotName] = useState("");
+  const [slotName, setSlotName] = useState(editingSubscription?.slotName ?? "");
+  const [clearSlotName, setClearSlotName] = useState(false);
+  const [refreshPublication, setRefreshPublication] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (editingSubscription) {
+      setName(editingSubscription.name);
+      setConnectionInfo(editingSubscription.connectionInfo ?? "");
+      setPublicationsInput(editingSubscription.publications.join(", "));
+      setEnabled(editingSubscription.enabled);
+      setSlotName(editingSubscription.slotName ?? "");
+      setClearSlotName(false);
+      setRefreshPublication(false);
+      setError(null);
+    }
+  }, [editingSubscription]);
 
   const publications = useMemo(
     () =>
@@ -35,7 +57,82 @@ export function CreateSubscriptionModal({
     [publicationsInput]
   );
 
+  const alterStatements = useMemo(() => {
+    if (!editingSubscription) return [];
+    const curName = editingSubscription.name;
+    const qCur = `"${curName.replace(/"/g, '""')}"`;
+    const stmts: string[] = [];
+
+    if (!enabled && editingSubscription.enabled) {
+      stmts.push(`ALTER SUBSCRIPTION ${qCur} DISABLE;`);
+    }
+
+    const trimmedConn = connectionInfo.trim();
+    if (
+      trimmedConn &&
+      trimmedConn !== (editingSubscription.connectionInfo ?? "")
+    ) {
+      stmts.push(
+        `ALTER SUBSCRIPTION ${qCur} CONNECTION '${trimmedConn.replace(/'/g, "''")}';`
+      );
+    }
+
+    const prevPubs = editingSubscription.publications ?? [];
+    const pubsChanged =
+      publications.length !== prevPubs.length ||
+      publications.some((p, i) => p !== prevPubs[i]);
+    if (publications.length > 0 && pubsChanged) {
+      const pubsSql = publications
+        .map((p) => `"${p.replace(/"/g, '""')}"`)
+        .join(", ");
+      const shouldRefresh = refreshPublication && enabled;
+      stmts.push(
+        `ALTER SUBSCRIPTION ${qCur} SET PUBLICATION ${pubsSql} WITH (refresh = ${shouldRefresh});`
+      );
+    }
+
+    if (clearSlotName) {
+      if (editingSubscription.slotName) {
+        stmts.push(`ALTER SUBSCRIPTION ${qCur} SET (slot_name = NONE);`);
+      }
+    } else if (
+      slotName.trim() &&
+      slotName.trim() !== (editingSubscription.slotName ?? "")
+    ) {
+      stmts.push(
+        `ALTER SUBSCRIPTION ${qCur} SET (slot_name = '${slotName.trim().replace(/'/g, "''")}');`
+      );
+    }
+
+    if (enabled && !editingSubscription.enabled) {
+      stmts.push(`ALTER SUBSCRIPTION ${qCur} ENABLE;`);
+    }
+
+    const trimmedName = name.trim();
+    if (trimmedName && trimmedName !== curName) {
+      stmts.push(
+        `ALTER SUBSCRIPTION ${qCur} RENAME TO "${trimmedName.replace(/"/g, '""')}";`
+      );
+    }
+
+    return stmts;
+  }, [
+    editingSubscription,
+    name,
+    connectionInfo,
+    publications,
+    enabled,
+    slotName,
+    clearSlotName,
+    refreshPublication,
+  ]);
+
   const previewSql = useMemo(() => {
+    if (isEditing) {
+      return alterStatements.length > 0
+        ? alterStatements.join("\n")
+        : "-- No changes";
+    }
     const subName = name.trim() || "my_subscription";
     const conn = connectionInfo.trim().replace(/'/g, "''");
     const pubs =
@@ -51,7 +148,17 @@ export function CreateSubscriptionModal({
       opts.push(`slot_name = '${slotName.trim().replace(/'/g, "''")}'`);
     }
     return `CREATE SUBSCRIPTION "${subName.replace(/"/g, '""')}"\n  CONNECTION '${conn}'\n  PUBLICATION ${pubs}\n  WITH (${opts.join(", ")});`;
-  }, [name, connectionInfo, publications, enabled, copyData, createSlot, slotName]);
+  }, [
+    isEditing,
+    alterStatements,
+    name,
+    connectionInfo,
+    publications,
+    enabled,
+    copyData,
+    createSlot,
+    slotName,
+  ]);
 
   if (!connectionId) return null;
 
@@ -64,18 +171,39 @@ export function CreateSubscriptionModal({
     setSubmitting(true);
     setError(null);
     try {
-      await api.createSubscription(connectionId, {
-        name: trimmedName,
-        connectionInfo: trimmedConn,
-        publications,
-        enabled,
-        copyData,
-        createSlot,
-        slotName: slotName.trim() || null,
-      });
-      await refreshSchema(connectionId);
-      setStatusMessage(`Created subscription "${trimmedName}"`);
-      onClose();
+      if (isEditing && editingSubscription) {
+        if (alterStatements.length === 0) {
+          onClose();
+          return;
+        }
+        await api.updateSubscription(connectionId, {
+          name: editingSubscription.name,
+          newName:
+            trimmedName !== editingSubscription.name ? trimmedName : null,
+          connectionInfo: trimmedConn,
+          publications,
+          enabled,
+          slotName: clearSlotName ? null : slotName.trim() || null,
+          clearSlotName,
+          refreshPublication: refreshPublication && enabled,
+        });
+        await refreshSchema(connectionId);
+        setStatusMessage(`Updated subscription "${trimmedName}"`);
+        onClose();
+      } else {
+        await api.createSubscription(connectionId, {
+          name: trimmedName,
+          connectionInfo: trimmedConn,
+          publications,
+          enabled,
+          copyData,
+          createSlot,
+          slotName: slotName.trim() || null,
+        });
+        await refreshSchema(connectionId);
+        setStatusMessage(`Created subscription "${trimmedName}"`);
+        onClose();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -98,7 +226,7 @@ export function CreateSubscriptionModal({
           <div className="flex items-center gap-2">
             <Rss className="w-4 h-4 text-emerald-400" />
             <span className="font-semibold text-sm text-white">
-              Create Subscription
+              {isEditing ? "Edit Subscription" : "Create Subscription"}
             </span>
           </div>
           <button
@@ -157,9 +285,10 @@ export function CreateSubscriptionModal({
             <input
               type="text"
               value={slotName}
+              disabled={isEditing && clearSlotName}
               onChange={(e) => setSlotName(e.target.value)}
               placeholder="Leave blank for default"
-              className="h-7 px-2.5 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#d4d4d4] placeholder-[#6e6e6e] focus:outline-none focus:border-[#007acc]"
+              className="h-7 px-2.5 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#d4d4d4] placeholder-[#6e6e6e] disabled:opacity-50 focus:outline-none focus:border-[#007acc]"
             />
           </div>
 
@@ -174,22 +303,54 @@ export function CreateSubscriptionModal({
                 />
                 <span>Enabled</span>
               </label>
-              <label className="flex items-center gap-1.5 text-[#d4d4d4] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={copyData}
-                  onChange={(e) => setCopyData(e.target.checked)}
-                />
-                <span>Copy Data</span>
-              </label>
-              <label className="flex items-center gap-1.5 text-[#d4d4d4] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={createSlot}
-                  onChange={(e) => setCreateSlot(e.target.checked)}
-                />
-                <span>Create Slot</span>
-              </label>
+              {isEditing ? (
+                <>
+                  <label
+                    className={`flex items-center gap-1.5 cursor-pointer ${
+                      enabled ? "text-[#d4d4d4]" : "text-[#7a7a7a]"
+                    }`}
+                    title="Refresh publication tables on update (requires subscription to be enabled)"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={refreshPublication && enabled}
+                      disabled={!enabled}
+                      onChange={(e) => setRefreshPublication(e.target.checked)}
+                    />
+                    <span>Refresh Publication</span>
+                  </label>
+                  <label
+                    className="flex items-center gap-1.5 text-[#d4d4d4] cursor-pointer"
+                    title="Disassociate replication slot (SET slot_name = NONE)"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={clearSlotName}
+                      onChange={(e) => setClearSlotName(e.target.checked)}
+                    />
+                    <span>Clear Slot (NONE)</span>
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="flex items-center gap-1.5 text-[#d4d4d4] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={copyData}
+                      onChange={(e) => setCopyData(e.target.checked)}
+                    />
+                    <span>Copy Data</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[#d4d4d4] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={createSlot}
+                      onChange={(e) => setCreateSlot(e.target.checked)}
+                    />
+                    <span>Create Slot</span>
+                  </label>
+                </>
+              )}
             </div>
           </div>
 
@@ -223,12 +384,13 @@ export function CreateSubscriptionModal({
               !name.trim() ||
               !connectionInfo.trim() ||
               publications.length === 0 ||
-              submitting
+              submitting ||
+              (isEditing && alterStatements.length === 0)
             }
             className="flex items-center gap-1.5 px-5 py-1.5 rounded bg-[#007acc] hover:bg-[#1f8ad2] disabled:opacity-40 disabled:cursor-not-allowed text-xs text-white font-medium"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Create
+            {isEditing ? "Save Changes" : "Create"}
           </button>
         </div>
       </form>

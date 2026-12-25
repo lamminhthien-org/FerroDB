@@ -5,6 +5,7 @@ import { SqlEditorTab } from "../components/editors/SqlEditorTab";
 import { DataGridTab } from "../components/editors/DataGridTab";
 import { TablePropertiesTab } from "../components/editors/TablePropertiesTab";
 import { DatabasePropertiesTab } from "../components/editors/DatabasePropertiesTab";
+import { CreateSubscriptionModal } from "../components/modals/CreateSubscriptionModal";
 import { api } from "../api/tauri";
 import type { EditorTab, QueryResult, TableMetadata } from "../types";
 
@@ -30,7 +31,9 @@ const mockOpenInstallExtensionsModal = vi.fn();
 const mockOpenCreateRoleModal = vi.fn();
 const mockOpenCreateTablespaceModal = vi.fn();
 const mockOpenCreateEventTriggerModal = vi.fn();
+const mockOpenCreateSubscriptionModal = vi.fn();
 const mockOpenRoleTab = vi.fn();
+const mockOpenSqlTab = vi.fn();
 const mockSetStatusMessage = vi.fn();
 
 const mockStoreState = {
@@ -91,7 +94,18 @@ const mockStoreState = {
         },
       ],
       publications: ["pub_main"],
-      subscriptions: [],
+      subscriptions: ["sub_orders"],
+      subscriptionDetails: [
+        {
+          name: "sub_orders",
+          enabled: true,
+          connectionInfo: "host=primary port=5432 dbname=app_db user=rep",
+          slotName: "sub_orders_slot",
+          publications: ["pub_main"],
+          owner: "postgres",
+          syncCommit: "off",
+        },
+      ],
       tablespaces: ["pg_default", "pg_global"],
       settings: [
         { name: "max_connections", value: "100", category: "Connections" },
@@ -108,7 +122,9 @@ const mockStoreState = {
   openCreateRoleModal: mockOpenCreateRoleModal,
   openCreateTablespaceModal: mockOpenCreateTablespaceModal,
   openCreateEventTriggerModal: mockOpenCreateEventTriggerModal,
+  openCreateSubscriptionModal: mockOpenCreateSubscriptionModal,
   openRoleTab: mockOpenRoleTab,
+  openSqlTab: mockOpenSqlTab,
   setStatusMessage: mockSetStatusMessage,
 };
 
@@ -128,6 +144,10 @@ vi.mock("../api/tauri", () => ({
     dropRole: vi.fn(),
     dropTablespace: vi.fn(),
     dropEventTrigger: vi.fn(),
+    dropSubscription: vi.fn(),
+    setSubscriptionEnabled: vi.fn(),
+    getSubscriptionDdl: vi.fn(),
+    updateSubscription: vi.fn(),
   },
 }));
 
@@ -728,5 +748,116 @@ describe("DatabasePropertiesTab UI E2E", () => {
     expect(
       screen.getByText(/CREATE EVENT TRIGGER "trg_ddl_audit"/)
     ).toBeInTheDocument();
+  });
+
+  it("displays subscription details, supports context menu actions, editing, and dropping", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.mocked(api.dropSubscription).mockResolvedValue(
+      'DROP SUBSCRIPTION IF EXISTS "sub_orders"'
+    );
+
+    const tab: EditorTab = {
+      id: "db-props-sub",
+      type: "database",
+      title: "app_db",
+      connectionId: "conn-1",
+      initialDbSection: "subscriptions",
+      highlightedSubscriptionName: "sub_orders",
+    };
+
+    render(<DatabasePropertiesTab tab={tab} />);
+
+    expect(screen.getByText("sub_orders")).toBeInTheDocument();
+    expect(screen.getByText("Subscription: sub_orders")).toBeInTheDocument();
+    expect(screen.getAllByText("sub_orders_slot").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/CREATE SUBSCRIPTION "sub_orders"/)
+    ).toBeInTheDocument();
+
+    // Right-click subscription row to open context menu
+    const subRow = screen.getByText("sub_orders").closest("tr")!;
+    fireEvent.contextMenu(subRow);
+
+    expect(
+      await screen.findByRole("button", { name: /View Details/i })
+    ).toBeInTheDocument();
+    const editMenuItems = screen.getAllByRole("button", {
+      name: /Edit Subscription/i,
+    });
+    // Click Edit Subscription from the context menu (last one is in the floating menu)
+    await user.click(editMenuItems[editMenuItems.length - 1]);
+    expect(mockOpenCreateSubscriptionModal).toHaveBeenCalledWith(
+      "conn-1",
+      expect.objectContaining({
+        name: "sub_orders",
+        slotName: "sub_orders_slot",
+      })
+    );
+
+    // Re-open context menu and drop subscription
+    fireEvent.contextMenu(subRow);
+    const dropMenuItems = await screen.findAllByRole("button", {
+      name: /^Drop Subscription$/i,
+    });
+    await user.click(dropMenuItems[dropMenuItems.length - 1]);
+    await waitFor(() => {
+      expect(api.dropSubscription).toHaveBeenCalledWith(
+        "conn-1",
+        "sub_orders",
+        false
+      );
+    });
+    expect(mockRefreshSchema).toHaveBeenCalledWith("conn-1");
+    confirmSpy.mockRestore();
+  });
+
+  it("edits an existing subscription via CreateSubscriptionModal with ALTER SUBSCRIPTION preview", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    vi.mocked(api.updateSubscription).mockResolvedValue(
+      'ALTER SUBSCRIPTION "sub_orders" SET PUBLICATION "pub_main", "pub_extra" WITH (refresh = false)'
+    );
+
+    render(
+      <CreateSubscriptionModal
+        connectionId="conn-1"
+        editingSubscription={{
+          name: "sub_orders",
+          enabled: true,
+          connectionInfo: "host=primary port=5432 dbname=app_db user=rep",
+          slotName: "sub_orders_slot",
+          publications: ["pub_main"],
+          owner: "postgres",
+          syncCommit: "off",
+        }}
+        onClose={onClose}
+      />
+    );
+
+    expect(screen.getByText("Edit Subscription")).toBeInTheDocument();
+    const pubsInput = screen.getByPlaceholderText("pub_main, pub_analytics");
+    await user.clear(pubsInput);
+    await user.type(pubsInput, "pub_main, pub_extra");
+
+    expect(
+      screen.getByText(
+        /ALTER SUBSCRIPTION "sub_orders" SET PUBLICATION "pub_main", "pub_extra"/
+      )
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Save Changes/i }));
+    await waitFor(() => {
+      expect(api.updateSubscription).toHaveBeenCalledWith(
+        "conn-1",
+        expect.objectContaining({
+          name: "sub_orders",
+          publications: ["pub_main", "pub_extra"],
+          enabled: true,
+        })
+      );
+    });
+    expect(mockRefreshSchema).toHaveBeenCalledWith("conn-1");
+    expect(onClose).toHaveBeenCalled();
   });
 });

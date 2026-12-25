@@ -8,7 +8,7 @@ use crate::models::{
     CreateTablespaceRequest, CreateTriggerRequest, CreateViewRequest, DbEngine,
     DistinctValueCount, ExtensionInfo, QueryHistoryEntry, QueryResult, RoleDetailInfo,
     RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, SearchHit, TableMetadata,
-    TransactionMode, UpdateRoleRequest,
+    TransactionMode, UpdateRoleRequest, UpdateSubscriptionRequest,
 };
 use crate::storage;
 use async_trait::async_trait;
@@ -178,6 +178,12 @@ pub trait DatabaseAdapter: Send + Sync {
     async fn create_subscription(
         &self,
         _req: &CreateSubscriptionRequest,
+    ) -> Result<String, String> {
+        Err("Subscriptions are only supported on PostgreSQL".to_string())
+    }
+    async fn update_subscription(
+        &self,
+        _req: &UpdateSubscriptionRequest,
     ) -> Result<String, String> {
         Err("Subscriptions are only supported on PostgreSQL".to_string())
     }

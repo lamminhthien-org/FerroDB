@@ -139,9 +139,17 @@ pub fn run() {
             commands::drop_publication,
             commands::get_publication_ddl,
             commands::create_subscription,
+            commands::update_subscription,
             commands::drop_subscription,
             commands::set_subscription_enabled,
             commands::get_subscription_ddl,
+            commands::save_tmp_script_file,
+            commands::write_script_file,
+            commands::read_script_file,
+            commands::list_script_bookmarks,
+            commands::save_script_bookmark,
+            commands::delete_script_bookmark,
+            commands::reveal_in_file_manager,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

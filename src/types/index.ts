@@ -79,6 +79,16 @@ export interface EventTriggerInfo {
   tags: string[];
 }
 
+export interface SubscriptionInfo {
+  name: string;
+  enabled: boolean;
+  connectionInfo?: string | null;
+  slotName?: string | null;
+  publications: string[];
+  owner?: string | null;
+  syncCommit?: string | null;
+}
+
 export interface SequenceInfo {
   name: string;
   currentValue?: number | null;
@@ -276,6 +286,7 @@ export interface SchemaMetadata {
   eventTriggerDetails?: EventTriggerInfo[];
   publications?: string[];
   subscriptions?: string[];
+  subscriptionDetails?: SubscriptionInfo[];
   tablespaces?: string[];
   foreignDataWrappers?: string[];
   foreignServers?: string[];
@@ -391,6 +402,15 @@ export type DatabasePropSection =
   | "systemInfo"
   | "roles";
 
+export interface ScriptBookmark {
+  id: string;
+  name: string;
+  filePath: string;
+  connectionId: string;
+  databaseName: string;
+  createdAt: string;
+}
+
 export interface EditorTab {
   id: string;
   type: "table" | "sql" | "extensions" | "database" | "role";
@@ -400,12 +420,15 @@ export interface EditorTab {
   tableName?: string;
   roleName?: string;
   sqlContent?: string;
+  filePath?: string;
+  isTempFile?: boolean;
   dirty?: boolean;
   initialSubTab?: TableSubTab;
   initialPropSection?: TablePropSection;
   initialDbSection?: DatabasePropSection;
   highlightedIndexName?: string;
   highlightedTriggerName?: string;
+  highlightedSubscriptionName?: string;
   navNonce?: number;
 }
 
@@ -427,4 +450,15 @@ export interface CreateSubscriptionRequest {
   copyData?: boolean | null;
   createSlot?: boolean | null;
   slotName?: string | null;
+}
+
+export interface UpdateSubscriptionRequest {
+  name: string;
+  newName?: string | null;
+  connectionInfo?: string | null;
+  publications?: string[] | null;
+  enabled?: boolean | null;
+  slotName?: string | null;
+  clearSlotName?: boolean | null;
+  refreshPublication?: boolean | null;
 }

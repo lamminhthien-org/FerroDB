@@ -126,6 +126,19 @@ pub struct EventTriggerInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubscriptionInfo {
+    pub name: String,
+    pub enabled: bool,
+    pub connection_info: Option<String>,
+    pub slot_name: Option<String>,
+    #[serde(default)]
+    pub publications: Vec<String>,
+    pub owner: Option<String>,
+    pub sync_commit: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SequenceInfo {
     pub name: String,
     pub current_value: Option<i64>,
@@ -251,6 +264,8 @@ pub struct SchemaMetadata {
     pub publications: Vec<String>,
     #[serde(default)]
     pub subscriptions: Vec<String>,
+    #[serde(default)]
+    pub subscription_details: Vec<SubscriptionInfo>,
     #[serde(default)]
     pub tablespaces: Vec<String>,
     #[serde(default)]
@@ -491,4 +506,28 @@ pub struct CreateSubscriptionRequest {
     pub copy_data: Option<bool>,
     pub create_slot: Option<bool>,
     pub slot_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSubscriptionRequest {
+    pub name: String,
+    pub new_name: Option<String>,
+    pub connection_info: Option<String>,
+    pub publications: Option<Vec<String>>,
+    pub enabled: Option<bool>,
+    pub slot_name: Option<String>,
+    pub clear_slot_name: Option<bool>,
+    pub refresh_publication: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptBookmark {
+    pub id: String,
+    pub name: String,
+    pub file_path: String,
+    pub connection_id: String,
+    pub database_name: String,
+    pub created_at: String,
 }

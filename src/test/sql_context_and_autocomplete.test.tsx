@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import {
   buildSqlCompletions,
   extractTableReferences,
+  generateTableAlias,
 } from "../utils/sqlAutocomplete";
 import { ChooseDatabaseSchemaModal } from "../components/modals/ChooseDatabaseSchemaModal";
 import type { SchemaMetadata, TableMetadata } from "../types";
@@ -129,7 +130,16 @@ describe("SQL Autocomplete engine", () => {
     ]);
   });
 
-  it("suggests tables in schema when typing schema.", async () => {
+  it("generates DBeaver-style table aliases and avoids collisions and reserved words", () => {
+    expect(generateTableAlias("category")).toBe("c");
+    expect(generateTableAlias("film_actor")).toBe("fa");
+    expect(generateTableAlias("UserProfile")).toBe("up");
+    expect(generateTableAlias("__drizzle_migrations")).toBe("dm");
+    expect(generateTableAlias("customer", new Set(["c"]))).toBe("c2");
+    expect(generateTableAlias("order_notes")).toBe("on1");
+  });
+
+  it("suggests tables with auto-generated alias when typing schema. after FROM", async () => {
     const sql = "SELECT * FROM drizzle.";
     const items = await buildSqlCompletions({
       fullSql: sql,
@@ -139,8 +149,8 @@ describe("SQL Autocomplete engine", () => {
       activeSchema: "public",
       getTableMetadata: async () => null,
     });
-    expect(items.map((i) => i.label)).toContain("__drizzle_migrations");
-    expect(items.map((i) => i.label)).not.toContain("users");
+    expect(items.map((i) => i.label)).toContain("__drizzle_migrations dm");
+    expect(items.map((i) => i.label)).not.toContain("users u");
   });
 
   it("suggests columns/properties when typing alias.", async () => {
@@ -163,7 +173,7 @@ describe("SQL Autocomplete engine", () => {
     expect(items[0].detail).toContain("integer");
   });
 
-  it("prioritizes active schema tables after FROM and qualifies other schemas", async () => {
+  it("prioritizes active schema tables with auto-alias after FROM and qualifies other schemas", async () => {
     const sql = "SELECT * FROM ";
     const items = await buildSqlCompletions({
       fullSql: sql,
@@ -175,14 +185,30 @@ describe("SQL Autocomplete engine", () => {
     });
 
     const labels = items.map((i) => i.label);
-    expect(labels).toContain("__drizzle_migrations");
-    expect(labels).toContain("public.users");
-    const drizzleIdx = labels.indexOf("__drizzle_migrations");
-    const publicUsersIdx = labels.indexOf("public.users");
+    expect(labels).toContain("__drizzle_migrations dm");
+    expect(labels).toContain("public.users u");
+    const drizzleIdx = labels.indexOf("__drizzle_migrations dm");
+    const publicUsersIdx = labels.indexOf("public.users u");
     expect(drizzleIdx).toBeLessThan(publicUsersIdx);
   });
 
-  it("suggests columns of referenced tables in WHERE clause", async () => {
+  it("does not append alias for non-aliasable table positions like INSERT INTO", async () => {
+    const sql = "INSERT INTO ";
+    const items = await buildSqlCompletions({
+      fullSql: sql,
+      textBeforeCursor: sql,
+      cursorOffset: sql.length,
+      schemaMetadata: sampleSchemaMeta,
+      activeSchema: "public",
+      getTableMetadata: async () => null,
+    });
+
+    const labels = items.map((i) => i.label);
+    expect(labels).toContain("users");
+    expect(labels).not.toContain("users u");
+  });
+
+  it("suggests qualified columns of referenced tables in WHERE clause and omits unreferenced tables", async () => {
     const sql = "SELECT * FROM users WHERE ";
     const getTableMetadata = vi.fn().mockResolvedValue(usersTableMeta);
 
@@ -196,7 +222,60 @@ describe("SQL Autocomplete engine", () => {
     });
 
     const colItems = items.filter((i) => i.kind === "column");
-    expect(colItems.map((i) => i.label)).toEqual(["id", "email"]);
+    expect(colItems.map((i) => i.label)).toEqual(["users.id", "users.email"]);
+    expect(colItems[0].filterText).toBe("users.id id");
+    // Unreferenced table "orders" must not pollute WHERE suggestions
+    expect(items.map((i) => i.label)).not.toContain("orders");
+  });
+
+  it("suggests alias-qualified columns when table has an alias", async () => {
+    const sql = "SELECT * FROM users u WHERE ";
+    const getTableMetadata = vi.fn().mockResolvedValue(usersTableMeta);
+
+    const items = await buildSqlCompletions({
+      fullSql: sql,
+      textBeforeCursor: sql,
+      cursorOffset: sql.length,
+      schemaMetadata: sampleSchemaMeta,
+      activeSchema: "public",
+      getTableMetadata,
+    });
+
+    const colItems = items.filter((i) => i.kind === "column");
+    expect(colItems.map((i) => i.label)).toEqual(["u.id", "u.email"]);
+    expect(colItems[1].filterText).toBe("u.email email");
+    expect(items.map((i) => i.label)).toContain("u");
+    expect(items.map((i) => i.label)).not.toContain("orders");
+  });
+
+  it("keeps columns unqualified in UPDATE SET and INSERT INTO column lists", async () => {
+    const getTableMetadata = vi.fn().mockResolvedValue(usersTableMeta);
+
+    const updateSql = "UPDATE users SET ";
+    const updateItems = await buildSqlCompletions({
+      fullSql: updateSql,
+      textBeforeCursor: updateSql,
+      cursorOffset: updateSql.length,
+      schemaMetadata: sampleSchemaMeta,
+      activeSchema: "public",
+      getTableMetadata,
+    });
+    expect(
+      updateItems.filter((i) => i.kind === "column").map((i) => i.label)
+    ).toEqual(["id", "email"]);
+
+    const insertSql = "INSERT INTO users (";
+    const insertItems = await buildSqlCompletions({
+      fullSql: insertSql,
+      textBeforeCursor: insertSql,
+      cursorOffset: insertSql.length,
+      schemaMetadata: sampleSchemaMeta,
+      activeSchema: "public",
+      getTableMetadata,
+    });
+    expect(
+      insertItems.filter((i) => i.kind === "column").map((i) => i.label)
+    ).toEqual(["id", "email"]);
   });
 });
 

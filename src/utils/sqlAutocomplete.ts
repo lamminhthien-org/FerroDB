@@ -93,6 +93,33 @@ const RESERVED_ALIAS_WORDS = new Set([
   "FOR",
 ]);
 
+const RESERVED_GENERATED_ALIASES = new Set([
+  "as",
+  "at",
+  "by",
+  "do",
+  "if",
+  "in",
+  "is",
+  "no",
+  "of",
+  "on",
+  "or",
+  "to",
+  "all",
+  "and",
+  "any",
+  "asc",
+  "end",
+  "for",
+  "key",
+  "not",
+  "row",
+  "set",
+  "top",
+  "use",
+]);
+
 export interface TableReference {
   schema?: string;
   table: string;
@@ -110,9 +137,60 @@ export interface SqlCompletionSuggestion {
     | "function"
     | "sequence";
   insertText: string;
+  filterText?: string;
   detail: string;
   documentation?: string;
   sortText: string;
+}
+
+/**
+ * Generate a short SQL table alias (DBeaver style), e.g.:
+ * - `category` -> `c`
+ * - `film_actor` -> `fa`
+ * - `UserProfile` -> `up`
+ * Avoids reserved SQL keywords and aliases already used in the statement.
+ */
+export function generateTableAlias(
+  tableName: string,
+  usedAliases: ReadonlySet<string> = new Set()
+): string {
+  const clean = stripQuotes(tableName).replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, "");
+  const parts = clean
+    .split(/[_\-$\s]+/)
+    .flatMap((seg) =>
+      seg
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+        .split(/\s+/)
+    )
+    .filter((p) => p.length > 0);
+
+  let base =
+    parts.length > 1
+      ? parts.map((p) => p[0].toLowerCase()).join("")
+      : parts.length === 1
+      ? parts[0][0].toLowerCase()
+      : "t";
+
+  if (!/^[a-z]/.test(base)) {
+    base = `t${base}`;
+  }
+
+  let candidate = base;
+  if (RESERVED_GENERATED_ALIASES.has(candidate)) {
+    candidate = `${base}1`;
+  }
+
+  let suffix = 2;
+  while (
+    usedAliases.has(candidate.toLowerCase()) ||
+    RESERVED_GENERATED_ALIASES.has(candidate.toLowerCase())
+  ) {
+    candidate = `${base}${suffix}`;
+    suffix += 1;
+  }
+
+  return candidate;
 }
 
 function stripQuotes(ident: string): string {
@@ -222,6 +300,54 @@ function formatColumnDetail(col: ColumnInfo, tableName: string): string {
 }
 
 /**
+ * Check whether the cursor is in a FROM / JOIN position where auto-aliasing
+ * a table/view (e.g. `category c`) is appropriate.
+ */
+function isAliasableTablePosition(beforeWord: string): boolean {
+  if (/\b(?:FROM|JOIN)\s*$/i.test(beforeWord)) {
+    return true;
+  }
+  // Comma-separated table list in a FROM clause (e.g. `SELECT * FROM users u, `)
+  const lastFromIdx = beforeWord.search(/\bFROM\b(?![\s\S]*\bFROM\b)/i);
+  if (lastFromIdx !== -1 && /,\s*$/.test(beforeWord)) {
+    const afterFrom = beforeWord.slice(lastFromIdx + 4);
+    if (
+      !/\b(?:WHERE|GROUP|ORDER|HAVING|LIMIT|OFFSET|UNION|SELECT|SET|VALUES)\b/i.test(
+        afterFrom
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Determine whether column suggestions should be qualified with `alias.` / `table.`.
+ * Returns false inside `INSERT INTO tbl (...)` column lists and `UPDATE tbl SET col =` LHS.
+ */
+function shouldQualifyColumns(textBeforeCursor: string): boolean {
+  const stmtBefore = textBeforeCursor.slice(
+    textBeforeCursor.lastIndexOf(";") + 1
+  );
+  if (
+    /\bINSERT\s+INTO\s+(?:"[^"]+"|`[^`]+`|[A-Za-z_][A-Za-z0-9_$.]*)\s*\([^)]*$/i.test(
+      stmtBefore
+    )
+  ) {
+    return false;
+  }
+  const setMatch = stmtBefore.match(/\bUPDATE\b[\s\S]*?\bSET\b([\s\S]*)$/i);
+  if (setMatch && !/\bWHERE\b/i.test(setMatch[1])) {
+    const lastAssignment = setMatch[1].split(",").pop() ?? "";
+    if (!lastAssignment.includes("=")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * Build schema- and column-aware SQL completion suggestions.
  */
 export async function buildSqlCompletions(params: {
@@ -244,6 +370,40 @@ export async function buildSqlCompletions(params: {
   const effectiveSchema = resolveActiveSchemaName(schemaMetadata, activeSchema);
   const currentStmt = extractCurrentStatement(fullSql, cursorOffset);
   const tableRefs = extractTableReferences(currentStmt);
+  const usedAliases = new Set<string>();
+  for (const ref of tableRefs) {
+    if (ref.alias) usedAliases.add(ref.alias.toLowerCase());
+  }
+
+  const makeTableSuggestion = (
+    name: string,
+    kind: "table" | "view",
+    detailBase: string,
+    sortText: string,
+    withAlias: boolean,
+    qualifiedPrefix?: string
+  ): SqlCompletionSuggestion => {
+    const fullTableName = qualifiedPrefix ? `${qualifiedPrefix}.${name}` : name;
+    if (withAlias) {
+      const alias = generateTableAlias(name, usedAliases);
+      const withAliasText = `${fullTableName} ${alias}`;
+      return {
+        label: withAliasText,
+        kind,
+        insertText: withAliasText,
+        filterText: fullTableName,
+        detail: `${detailBase} — alias ${alias}`,
+        sortText,
+      };
+    }
+    return {
+      label: fullTableName,
+      kind,
+      insertText: fullTableName,
+      detail: detailBase,
+      sortText,
+    };
+  };
 
   const suggestions: SqlCompletionSuggestion[] = [];
   const addedKeys = new Set<string>();
@@ -263,6 +423,10 @@ export async function buildSqlCompletions(params: {
   if (dotMatch) {
     const outerIdent = dotMatch[1] ? stripQuotes(dotMatch[1]) : undefined;
     const innerIdent = stripQuotes(dotMatch[2]);
+    const beforeDotChain = textBeforeCursor
+      .slice(0, dotMatch.index ?? 0)
+      .trimEnd();
+    const aliasableDotTable = isAliasableTablePosition(beforeDotChain);
 
     // Case A: `schema.` (no outerIdent, and innerIdent matches a schema name)
     if (!outerIdent && schemaMetadata?.schemas) {
@@ -271,40 +435,48 @@ export async function buildSqlCompletions(params: {
       );
       if (matchedSchema) {
         for (const t of matchedSchema.tables ?? []) {
-          pushUnique({
-            label: t,
-            kind: "table",
-            insertText: t,
-            detail: `Table (${matchedSchema.name}@${schemaMetadata.databaseName})`,
-            sortText: `0_${t}`,
-          });
+          pushUnique(
+            makeTableSuggestion(
+              t,
+              "table",
+              `Table (${matchedSchema.name}@${schemaMetadata.databaseName})`,
+              `0_${t}`,
+              aliasableDotTable
+            )
+          );
         }
         for (const ft of matchedSchema.foreignTables ?? []) {
-          pushUnique({
-            label: ft,
-            kind: "table",
-            insertText: ft,
-            detail: `Foreign Table (${matchedSchema.name}@${schemaMetadata.databaseName})`,
-            sortText: `0_${ft}`,
-          });
+          pushUnique(
+            makeTableSuggestion(
+              ft,
+              "table",
+              `Foreign Table (${matchedSchema.name}@${schemaMetadata.databaseName})`,
+              `0_${ft}`,
+              aliasableDotTable
+            )
+          );
         }
         for (const v of matchedSchema.views ?? []) {
-          pushUnique({
-            label: v,
-            kind: "view",
-            insertText: v,
-            detail: `View (${matchedSchema.name}@${schemaMetadata.databaseName})`,
-            sortText: `1_${v}`,
-          });
+          pushUnique(
+            makeTableSuggestion(
+              v,
+              "view",
+              `View (${matchedSchema.name}@${schemaMetadata.databaseName})`,
+              `1_${v}`,
+              aliasableDotTable
+            )
+          );
         }
         for (const mv of matchedSchema.materializedViews ?? []) {
-          pushUnique({
-            label: mv,
-            kind: "view",
-            insertText: mv,
-            detail: `Materialized View (${matchedSchema.name}@${schemaMetadata.databaseName})`,
-            sortText: `1_${mv}`,
-          });
+          pushUnique(
+            makeTableSuggestion(
+              mv,
+              "view",
+              `Materialized View (${matchedSchema.name}@${schemaMetadata.databaseName})`,
+              `1_${mv}`,
+              aliasableDotTable
+            )
+          );
         }
         for (const fn of matchedSchema.functions ?? []) {
           pushUnique({
@@ -372,15 +544,17 @@ export async function buildSqlCompletions(params: {
 
   // 2. Detect whether cursor is in a table-name position (FROM / JOIN / INTO / UPDATE / TABLE)
   const beforeWord = textBeforeCursor.replace(/[A-Za-z0-9_$"]*$/, "").trimEnd();
-  const isTablePosition = /\b(?:FROM|JOIN|INTO|UPDATE|TABLE|TRUNCATE)\s*$/i.test(
-    beforeWord
-  );
+  const aliasableTablePosition = isAliasableTablePosition(beforeWord);
+  const isTablePosition =
+    aliasableTablePosition ||
+    /\b(?:FROM|JOIN|INTO|UPDATE|TABLE|TRUNCATE)\s*$/i.test(beforeWord);
 
   // 3. If NOT in table-only position and we have referenced tables, suggest their columns!
   if (!isTablePosition && tableRefs.length > 0) {
+    const qualifyColumns = shouldQualifyColumns(textBeforeCursor);
     const uniqueTargets = new Map<
       string,
-      { tableKey: string; displayName: string }
+      { tableKey: string; displayName: string; tableName: string; hasAlias: boolean }
     >();
     for (const ref of tableRefs) {
       const refSchema = ref.schema ?? effectiveSchema;
@@ -390,10 +564,14 @@ export async function buildSqlCompletions(params: {
           schemaMetadata?.engine === "redshift")
           ? `${refSchema}.${ref.table}`
           : ref.table;
-      if (!uniqueTargets.has(tableKey.toLowerCase())) {
-        uniqueTargets.set(tableKey.toLowerCase(), {
+      const qualifier = ref.alias ?? ref.table;
+      const targetMapKey = `${tableKey.toLowerCase()}::${qualifier.toLowerCase()}`;
+      if (!uniqueTargets.has(targetMapKey)) {
+        uniqueTargets.set(targetMapKey, {
           tableKey,
-          displayName: ref.alias ?? ref.table,
+          displayName: qualifier,
+          tableName: ref.table,
+          hasAlias: Boolean(ref.alias),
         });
       }
     }
@@ -401,26 +579,51 @@ export async function buildSqlCompletions(params: {
     const loadedMetas = await Promise.all(
       Array.from(uniqueTargets.values()).map(async (t) => ({
         displayName: t.displayName,
+        tableName: t.tableName,
+        hasAlias: t.hasAlias,
         meta: await getTableMetadata(t.tableKey),
       }))
     );
 
-    for (const { displayName, meta } of loadedMetas) {
-      if (!meta) continue;
-      for (const col of meta.columns) {
+    for (const { displayName, tableName, hasAlias, meta } of loadedMetas) {
+      if (meta) {
+        for (const col of meta.columns) {
+          const qualifiedCol = `${displayName}.${col.name}`;
+          const colText = qualifyColumns ? qualifiedCol : col.name;
+          pushUnique({
+            label: colText,
+            kind: "column",
+            insertText: colText,
+            filterText: qualifyColumns
+              ? `${qualifiedCol} ${col.name}`
+              : col.name,
+            detail: formatColumnDetail(col, displayName),
+            documentation: col.description ?? undefined,
+            sortText: `0_${String(col.ordinal).padStart(4, "0")}_${col.name}`,
+          });
+        }
+      }
+
+      // Suggest the referenced table alias/name so typing `c.` or `category.` is effortless
+      if (qualifyColumns) {
         pushUnique({
-          label: col.name,
-          kind: "column",
-          insertText: col.name,
-          detail: formatColumnDetail(col, displayName),
-          documentation: col.description ?? undefined,
-          sortText: `0_${col.name}`,
+          label: displayName,
+          kind: "table",
+          insertText: displayName,
+          detail: hasAlias
+            ? `Table Alias (${tableName})`
+            : `Referenced Table (${tableName})`,
+          sortText: `1_${displayName}`,
         });
       }
     }
   }
 
   // 4. Add tables, views, schemas, sequences, functions from SchemaMetadata
+  // Avoid suggesting unreferenced tables/views in column-expression clauses (e.g. WHERE, ON, ORDER BY)
+  // when the statement already references tables, so unrelated table names don't hijack column completion.
+  const includeCatalogTables = isTablePosition || tableRefs.length === 0;
+
   if (schemaMetadata) {
     const dbLabel = schemaMetadata.databaseName;
     const schemaGroups = schemaMetadata.schemas ?? [];
@@ -430,42 +633,52 @@ export async function buildSqlCompletions(params: {
 
       // Active schema objects get top priority
       if (activeGroup) {
-        const prefix = isTablePosition ? "0_" : "1_";
-        for (const t of activeGroup.tables ?? []) {
-          pushUnique({
-            label: t,
-            kind: "table",
-            insertText: t,
-            detail: `Table (${activeGroup.name}@${dbLabel})`,
-            sortText: `${prefix}a_${t}`,
-          });
-        }
-        for (const ft of activeGroup.foreignTables ?? []) {
-          pushUnique({
-            label: ft,
-            kind: "table",
-            insertText: ft,
-            detail: `Foreign Table (${activeGroup.name}@${dbLabel})`,
-            sortText: `${prefix}a_${ft}`,
-          });
-        }
-        for (const v of activeGroup.views ?? []) {
-          pushUnique({
-            label: v,
-            kind: "view",
-            insertText: v,
-            detail: `View (${activeGroup.name}@${dbLabel})`,
-            sortText: `${prefix}b_${v}`,
-          });
-        }
-        for (const mv of activeGroup.materializedViews ?? []) {
-          pushUnique({
-            label: mv,
-            kind: "view",
-            insertText: mv,
-            detail: `Materialized View (${activeGroup.name}@${dbLabel})`,
-            sortText: `${prefix}b_${mv}`,
-          });
+        if (includeCatalogTables) {
+          const prefix = isTablePosition ? "0_" : "1_";
+          for (const t of activeGroup.tables ?? []) {
+            pushUnique(
+              makeTableSuggestion(
+                t,
+                "table",
+                `Table (${activeGroup.name}@${dbLabel})`,
+                `${prefix}a_${t}`,
+                aliasableTablePosition
+              )
+            );
+          }
+          for (const ft of activeGroup.foreignTables ?? []) {
+            pushUnique(
+              makeTableSuggestion(
+                ft,
+                "table",
+                `Foreign Table (${activeGroup.name}@${dbLabel})`,
+                `${prefix}a_${ft}`,
+                aliasableTablePosition
+              )
+            );
+          }
+          for (const v of activeGroup.views ?? []) {
+            pushUnique(
+              makeTableSuggestion(
+                v,
+                "view",
+                `View (${activeGroup.name}@${dbLabel})`,
+                `${prefix}b_${v}`,
+                aliasableTablePosition
+              )
+            );
+          }
+          for (const mv of activeGroup.materializedViews ?? []) {
+            pushUnique(
+              makeTableSuggestion(
+                mv,
+                "view",
+                `Materialized View (${activeGroup.name}@${dbLabel})`,
+                `${prefix}b_${mv}`,
+                aliasableTablePosition
+              )
+            );
+          }
         }
         if (!isTablePosition) {
           for (const fn of activeGroup.functions ?? []) {
@@ -490,61 +703,73 @@ export async function buildSqlCompletions(params: {
         }
       }
 
-      // Suggest schema names (for schema.table qualification)
-      for (const sc of schemaGroups) {
-        pushUnique({
-          label: sc.name,
-          kind: "schema",
-          insertText: sc.name,
-          detail: `Schema (${dbLabel})`,
-          sortText: `${isTablePosition ? "1_" : "2_"}_${sc.name}`,
-        });
-      }
-
-      // Suggest tables from other schemas as schema.table
-      for (const sc of schemaGroups) {
-        if (sc.name === effectiveSchema) continue;
-        for (const t of sc.tables ?? []) {
-          const qualified = `${sc.name}.${t}`;
+      if (includeCatalogTables) {
+        // Suggest schema names (for schema.table qualification)
+        for (const sc of schemaGroups) {
           pushUnique({
-            label: qualified,
-            kind: "table",
-            insertText: qualified,
-            detail: `Table (${sc.name}@${dbLabel})`,
-            sortText: `2_${qualified}`,
+            label: sc.name,
+            kind: "schema",
+            insertText: sc.name,
+            detail: `Schema (${dbLabel})`,
+            sortText: `${isTablePosition ? "1_" : "2_"}_${sc.name}`,
           });
         }
-        for (const v of sc.views ?? []) {
-          const qualified = `${sc.name}.${v}`;
-          pushUnique({
-            label: qualified,
-            kind: "view",
-            insertText: qualified,
-            detail: `View (${sc.name}@${dbLabel})`,
-            sortText: `2_${qualified}`,
-          });
+
+        // Suggest tables from other schemas as schema.table
+        for (const sc of schemaGroups) {
+          if (sc.name === effectiveSchema) continue;
+          for (const t of sc.tables ?? []) {
+            pushUnique(
+              makeTableSuggestion(
+                t,
+                "table",
+                `Table (${sc.name}@${dbLabel})`,
+                `2_${sc.name}.${t}`,
+                aliasableTablePosition,
+                sc.name
+              )
+            );
+          }
+          for (const v of sc.views ?? []) {
+            pushUnique(
+              makeTableSuggestion(
+                v,
+                "view",
+                `View (${sc.name}@${dbLabel})`,
+                `2_${sc.name}.${v}`,
+                aliasableTablePosition,
+                sc.name
+              )
+            );
+          }
         }
       }
     } else {
       // Flat schema (SQLite / MySQL)
-      const prefix = isTablePosition ? "0_" : "1_";
-      for (const t of schemaMetadata.tables ?? []) {
-        pushUnique({
-          label: t,
-          kind: "table",
-          insertText: t,
-          detail: `Table (${dbLabel})`,
-          sortText: `${prefix}a_${t}`,
-        });
-      }
-      for (const v of schemaMetadata.views ?? []) {
-        pushUnique({
-          label: v,
-          kind: "view",
-          insertText: v,
-          detail: `View (${dbLabel})`,
-          sortText: `${prefix}b_${v}`,
-        });
+      if (includeCatalogTables) {
+        const prefix = isTablePosition ? "0_" : "1_";
+        for (const t of schemaMetadata.tables ?? []) {
+          pushUnique(
+            makeTableSuggestion(
+              t,
+              "table",
+              `Table (${dbLabel})`,
+              `${prefix}a_${t}`,
+              aliasableTablePosition
+            )
+          );
+        }
+        for (const v of schemaMetadata.views ?? []) {
+          pushUnique(
+            makeTableSuggestion(
+              v,
+              "view",
+              `View (${dbLabel})`,
+              `${prefix}b_${v}`,
+              aliasableTablePosition
+            )
+          );
+        }
       }
       if (!isTablePosition) {
         for (const seq of schemaMetadata.sequences ?? []) {

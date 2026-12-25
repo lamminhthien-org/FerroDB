@@ -8,10 +8,18 @@ import type {
   EditorTab,
   LayoutNode,
   SchemaMetadata,
+  ScriptBookmark,
   SplitDirection,
+  SubscriptionInfo,
   TableMetadata,
   TransactionMode,
 } from "../types";
+import {
+  buildDefaultScriptFileName,
+  getBaseFileName,
+  pickOpenSqlFile,
+  pickSaveAsSqlFile,
+} from "../utils/scriptFiles";
 import {
   addTabToPane,
   collapseAllSplits,
@@ -58,7 +66,10 @@ interface AppState {
     editingViewName?: string | null;
   } | null;
   createPublicationConnectionId: string | null;
-  createSubscriptionConnectionId: string | null;
+  createSubscriptionTarget: {
+    connectionId: string;
+    editingSubscription?: SubscriptionInfo | null;
+  } | null;
   activeConnectionId: string | null;
   connectedIds: string[];
   connectingIds: string[];
@@ -70,6 +81,7 @@ interface AppState {
   } | null;
   schemas: Record<string, SchemaMetadata>;
   tableMetadataCache: Record<string, TableMetadata>;
+  scriptBookmarks: ScriptBookmark[];
   tabs: EditorTab[];
   layout: LayoutNode;
   activePaneId: string;
@@ -83,6 +95,7 @@ interface AppState {
 
   // Actions
   loadConnections: () => Promise<void>;
+  loadScriptBookmarks: () => Promise<void>;
   createFolder: (name: string) => boolean;
   renameFolder: (oldName: string, newName: string) => Promise<boolean>;
   deleteFolder: (name: string) => Promise<void>;
@@ -113,7 +126,10 @@ interface AppState {
   closeCreateViewModal: () => void;
   openCreatePublicationModal: (connectionId: string) => void;
   closeCreatePublicationModal: () => void;
-  openCreateSubscriptionModal: (connectionId: string) => void;
+  openCreateSubscriptionModal: (
+    connectionId: string,
+    editingSubscription?: SubscriptionInfo | null
+  ) => void;
   closeCreateSubscriptionModal: () => void;
   showConnectionErrorPopup: (
     connectionId: string,
@@ -148,8 +164,30 @@ interface AppState {
     connectionId?: string,
     initialSql?: string,
     title?: string,
-    paneId?: string
+    paneId?: string,
+    options?: {
+      filePath?: string;
+      isTempFile?: boolean;
+    }
   ) => void;
+  openSqlFileFromDisk: (connectionId?: string, paneId?: string) => Promise<void>;
+  openBookmarkedScript: (
+    bookmark: ScriptBookmark,
+    paneId?: string
+  ) => Promise<void>;
+  saveSqlTab: (tabId: string, content?: string) => Promise<string | null>;
+  saveSqlTabAs: (tabId: string, content?: string) => Promise<string | null>;
+  saveBookmarkedScriptAs: (bookmark: ScriptBookmark) => Promise<string | null>;
+  revealScriptInFinder: (bookmark: ScriptBookmark) => Promise<void>;
+  bookmarkSqlScript: (params: {
+    tabId?: string;
+    name: string;
+    filePath?: string;
+    content?: string;
+    connectionId: string;
+    databaseName: string;
+  }) => Promise<ScriptBookmark | null>;
+  removeScriptBookmark: (bookmarkId: string) => Promise<void>;
   openExtensionsTab: (connectionId: string, paneId?: string) => void;
   openDatabaseTab: (
     connectionId: string,
@@ -157,6 +195,7 @@ interface AppState {
     paneId?: string,
     options?: {
       highlightedTriggerName?: string;
+      highlightedSubscriptionName?: string;
     }
   ) => void;
   openRoleTab: (
@@ -304,7 +343,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   createTriggerTarget: null,
   createViewTarget: null,
   createPublicationConnectionId: null,
-  createSubscriptionConnectionId: null,
+  createSubscriptionTarget: null,
   activeConnectionId: null,
   connectedIds: [],
   connectingIds: [],
@@ -312,6 +351,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   connectionErrorPopup: null,
   schemas: {},
   tableMetadataCache: {},
+  scriptBookmarks: [],
   tabs: [],
   layout: createInitialLayout(),
   activePaneId: "pane-main",
@@ -362,6 +402,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     } catch (err) {
       set({ statusMessage: `Failed to load connections: ${String(err)}` });
+    }
+  },
+
+  loadScriptBookmarks: async () => {
+    try {
+      const bookmarks = await api.listScriptBookmarks();
+      if (Array.isArray(bookmarks)) {
+        set({ scriptBookmarks: bookmarks });
+      }
+    } catch {
+      // ignore if backend unavailable in test/browser mode
     }
   },
 
@@ -579,12 +630,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ createPublicationConnectionId: null });
   },
 
-  openCreateSubscriptionModal: (connectionId) => {
-    set({ createSubscriptionConnectionId: connectionId });
+  openCreateSubscriptionModal: (connectionId, editingSubscription) => {
+    set({
+      createSubscriptionTarget: {
+        connectionId,
+        editingSubscription: editingSubscription ?? null,
+      },
+    });
   },
 
   closeCreateSubscriptionModal: () => {
-    set({ createSubscriptionConnectionId: null });
+    set({ createSubscriptionTarget: null });
   },
 
   showConnectionErrorPopup: (connectionId, connectionName, error) => {
@@ -864,7 +920,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  openSqlTab: (connectionId, initialSql = "", title, paneId) => {
+  openSqlTab: (connectionId, initialSql = "", title, paneId, options) => {
     const state = get();
     const connId =
       connectionId ??
@@ -875,13 +931,46 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ statusMessage: "Create or select a connection first" });
       return;
     }
-    const id = `sql:${Date.now()}:${sqlCounter}`;
-    const tabTitle = title ?? `Script-${sqlCounter++}.sql`;
-    const meta = state.schemas[connId] ?? state.schemas[getBaseConnectionId(connId)];
+
+    // If opening a specific file path that is already open in a tab, focus it
+    if (options?.filePath) {
+      const existing = state.tabs.find(
+        (t) => t.type === "sql" && t.filePath === options.filePath
+      );
+      if (existing) {
+        state.setActiveTab(existing.id);
+        return;
+      }
+    }
+
+    const baseConnId = getBaseConnectionId(connId);
+    const baseConn = state.connections.find((c) => c.id === baseConnId);
+    const meta = state.schemas[connId] ?? state.schemas[baseConnId];
+    const dbName =
+      getScopedDatabaseName(connId) ??
+      meta?.databaseName ??
+      baseConn?.database ??
+      "db";
+    const hostName =
+      baseConn?.host ||
+      (baseConn?.engine === "sqlite" ? "sqlite" : baseConn?.name || "local");
+
+    const id = `sql:${Date.now()}:${sqlCounter++}`;
+    const isTempFile =
+      options?.isTempFile !== undefined
+        ? options.isTempFile
+        : !options?.filePath;
+    const tabTitle =
+      title ??
+      (options?.filePath
+        ? getBaseFileName(options.filePath)
+        : buildDefaultScriptFileName({ host: hostName, databaseName: dbName }));
     const defaultSchema =
       meta?.schemas && meta.schemas.length > 0
-        ? meta.schemas.find((sc) => sc.name === "public")?.name ?? meta.schemas[0].name
+        ? meta.schemas.find((sc) => sc.name === "public")?.name ??
+          meta.schemas[0].name
         : undefined;
+
     set((s) => {
       const targetPaneId =
         (paneId && findLeaf(s.layout, paneId)?.id) ??
@@ -894,6 +983,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         connectionId: connId,
         activeSchema: defaultSchema,
         sqlContent: initialSql,
+        filePath: options?.filePath,
+        isTempFile,
+        dirty: false,
       };
       return {
         tabs: [...s.tabs, newTab],
@@ -902,6 +994,375 @@ export const useAppStore = create<AppState>((set, get) => ({
         activeConnectionId: connId,
       };
     });
+
+    // Auto-save new scripts to a tmp file by default
+    if (!options?.filePath && typeof api.saveTmpScriptFile === "function") {
+      void api
+        .saveTmpScriptFile(tabTitle, initialSql)
+        .then((tmpPath) => {
+          if (!tmpPath) return;
+          set((s) => ({
+            tabs: s.tabs.map((t) =>
+              t.id === id && !t.filePath
+                ? { ...t, filePath: tmpPath, isTempFile: true }
+                : t
+            ),
+          }));
+        })
+        .catch(() => {
+          // Ignore tmp file creation failure in non-Tauri / test environments
+        });
+    }
+  },
+
+  openSqlFileFromDisk: async (connectionId, paneId) => {
+    try {
+      const picked = await pickOpenSqlFile();
+      if (!picked) return;
+      get().openSqlTab(
+        connectionId,
+        picked.content,
+        picked.fileName,
+        paneId,
+        {
+          filePath: picked.filePath,
+          isTempFile: false,
+        }
+      );
+      set({ statusMessage: `Opened ${picked.filePath}` });
+    } catch (err) {
+      set({ statusMessage: `Failed to open SQL file: ${String(err)}` });
+    }
+  },
+
+  openBookmarkedScript: async (bookmark, paneId) => {
+    const state = get();
+    const existing = state.tabs.find(
+      (t) => t.type === "sql" && t.filePath === bookmark.filePath
+    );
+    if (existing) {
+      state.setActiveTab(existing.id);
+      return;
+    }
+    try {
+      const content = await api.readScriptFile(bookmark.filePath);
+      const scopedId = bookmark.databaseName
+        ? makeDbConnectionId(bookmark.connectionId, bookmark.databaseName)
+        : bookmark.connectionId;
+      const targetConnId =
+        state.connectedIds.includes(scopedId) || state.schemas[scopedId]
+          ? scopedId
+          : bookmark.connectionId;
+      get().openSqlTab(targetConnId, content, bookmark.name, paneId, {
+        filePath: bookmark.filePath,
+        isTempFile: false,
+      });
+      set({ statusMessage: `Opened script "${bookmark.name}"` });
+    } catch (err) {
+      set({
+        statusMessage: `Failed to open bookmarked script "${bookmark.name}": ${String(err)}`,
+      });
+    }
+  },
+
+  saveSqlTab: async (tabId, content) => {
+    const tab = get().tabs.find((t) => t.id === tabId && t.type === "sql");
+    if (!tab) return null;
+    const sqlText = content ?? tab.sqlContent ?? "";
+    try {
+      const savedPath = tab.filePath
+        ? await api.writeScriptFile(tab.filePath, sqlText)
+        : await api.saveTmpScriptFile(tab.title, sqlText);
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === tabId
+            ? { ...t, filePath: savedPath, sqlContent: sqlText, dirty: false }
+            : t
+        ),
+        statusMessage: `Saved ${savedPath}`,
+      }));
+
+      // Automatically register saved script in the connection/database Scripts folder
+      if (typeof api.saveScriptBookmark === "function") {
+        const state = get();
+        const baseConnId = getBaseConnectionId(tab.connectionId);
+        const baseConn = state.connections.find((c) => c.id === baseConnId);
+        const meta = state.schemas[tab.connectionId] ?? state.schemas[baseConnId];
+        const databaseName =
+          getScopedDatabaseName(tab.connectionId) ??
+          meta?.databaseName ??
+          baseConn?.database ??
+          "";
+        const alreadyBookmarked = state.scriptBookmarks.some(
+          (b) =>
+            b.filePath === savedPath &&
+            b.connectionId === baseConnId &&
+            b.databaseName === databaseName
+        );
+        if (!alreadyBookmarked) {
+          const savedBookmark = await api
+            .saveScriptBookmark({
+              id: "",
+              name: tab.title,
+              filePath: savedPath,
+              connectionId: baseConnId,
+              databaseName,
+              createdAt: new Date().toISOString(),
+            })
+            .catch(() => null);
+          if (savedBookmark) {
+            set((s) => {
+              const exists = s.scriptBookmarks.some(
+                (b) => b.id === savedBookmark.id
+              );
+              return {
+                scriptBookmarks: exists
+                  ? s.scriptBookmarks.map((b) =>
+                      b.id === savedBookmark.id ? savedBookmark : b
+                    )
+                  : [...s.scriptBookmarks, savedBookmark],
+              };
+            });
+          }
+        }
+      }
+
+      return savedPath;
+    } catch (err) {
+      set({ statusMessage: `Failed to save script: ${String(err)}` });
+      return null;
+    }
+  },
+
+  saveSqlTabAs: async (tabId, content) => {
+    const tab = get().tabs.find((t) => t.id === tabId && t.type === "sql");
+    if (!tab) return null;
+    const sqlText = content ?? tab.sqlContent ?? "";
+    const previousPath = tab.filePath;
+    try {
+      const saved = await pickSaveAsSqlFile(tab.title, sqlText);
+      if (!saved) return null;
+      set((s) => ({
+        tabs: s.tabs.map((t) =>
+          t.id === tabId
+            ? {
+                ...t,
+                filePath: saved.filePath,
+                title: saved.fileName,
+                sqlContent: sqlText,
+                isTempFile: false,
+                dirty: false,
+              }
+            : t
+        ),
+        statusMessage: `Saved script as ${saved.filePath}`,
+      }));
+
+      // Update existing bookmark if this script was already bookmarked, or create one in Scripts folder
+      if (typeof api.saveScriptBookmark === "function") {
+        const state = get();
+        const baseConnId = getBaseConnectionId(tab.connectionId);
+        const baseConn = state.connections.find((c) => c.id === baseConnId);
+        const meta = state.schemas[tab.connectionId] ?? state.schemas[baseConnId];
+        const databaseName =
+          getScopedDatabaseName(tab.connectionId) ??
+          meta?.databaseName ??
+          baseConn?.database ??
+          "";
+        const existingBookmark =
+          (previousPath
+            ? state.scriptBookmarks.find(
+                (b) =>
+                  b.filePath === previousPath &&
+                  b.connectionId === baseConnId &&
+                  b.databaseName === databaseName
+              ) ??
+              state.scriptBookmarks.find((b) => b.filePath === previousPath)
+            : undefined) ??
+          state.scriptBookmarks.find(
+            (b) =>
+              b.filePath === saved.filePath &&
+              b.connectionId === baseConnId &&
+              b.databaseName === databaseName
+          );
+
+        const upserted = await api
+          .saveScriptBookmark(
+            existingBookmark
+              ? {
+                  ...existingBookmark,
+                  name: saved.fileName,
+                  filePath: saved.filePath,
+                }
+              : {
+                  id: "",
+                  name: saved.fileName,
+                  filePath: saved.filePath,
+                  connectionId: baseConnId,
+                  databaseName,
+                  createdAt: new Date().toISOString(),
+                }
+          )
+          .catch(() => null);
+        if (upserted) {
+          set((s) => {
+            const exists = s.scriptBookmarks.some((b) => b.id === upserted.id);
+            return {
+              scriptBookmarks: exists
+                ? s.scriptBookmarks.map((b) =>
+                    b.id === upserted.id ? upserted : b
+                  )
+                : [...s.scriptBookmarks, upserted],
+            };
+          });
+        }
+      }
+
+      return saved.filePath;
+    } catch (err) {
+      set({ statusMessage: `Failed to save script as: ${String(err)}` });
+      return null;
+    }
+  },
+
+  saveBookmarkedScriptAs: async (bookmark) => {
+    try {
+      const openTab = get().tabs.find(
+        (t) => t.type === "sql" && t.filePath === bookmark.filePath
+      );
+      const content =
+        openTab !== undefined
+          ? openTab.sqlContent ?? ""
+          : await api.readScriptFile(bookmark.filePath);
+
+      const saved = await pickSaveAsSqlFile(bookmark.name, content);
+      if (!saved) return null;
+
+      if (openTab) {
+        set((s) => ({
+          tabs: s.tabs.map((t) =>
+            t.id === openTab.id
+              ? {
+                  ...t,
+                  filePath: saved.filePath,
+                  title: saved.fileName,
+                  sqlContent: content,
+                  isTempFile: false,
+                  dirty: false,
+                }
+              : t
+          ),
+        }));
+      }
+
+      if (typeof api.saveScriptBookmark === "function") {
+        const upserted = await api
+          .saveScriptBookmark({
+            ...bookmark,
+            name: saved.fileName,
+            filePath: saved.filePath,
+          })
+          .catch(() => null);
+        if (upserted) {
+          set((s) => {
+            const exists = s.scriptBookmarks.some((b) => b.id === upserted.id);
+            return {
+              scriptBookmarks: exists
+                ? s.scriptBookmarks.map((b) =>
+                    b.id === upserted.id ? upserted : b
+                  )
+                : [...s.scriptBookmarks, upserted],
+            };
+          });
+        }
+      }
+
+      set({ statusMessage: `Saved script as ${saved.filePath}` });
+      return saved.filePath;
+    } catch (err) {
+      set({
+        statusMessage: `Failed to save script "${bookmark.name}" as file: ${String(err)}`,
+      });
+      return null;
+    }
+  },
+
+  revealScriptInFinder: async (bookmark) => {
+    try {
+      await api.revealInFileManager(bookmark.filePath);
+    } catch (err) {
+      set({
+        statusMessage: `Failed to open "${bookmark.name}" in Finder: ${String(err)}`,
+      });
+    }
+  },
+
+  bookmarkSqlScript: async ({
+    tabId,
+    name,
+    filePath,
+    content,
+    connectionId,
+    databaseName,
+  }) => {
+    try {
+      let resolvedPath = filePath;
+      if (tabId) {
+        const savedPath = await get().saveSqlTab(tabId, content);
+        if (savedPath) resolvedPath = savedPath;
+      } else if (!resolvedPath) {
+        resolvedPath = await api.saveTmpScriptFile(name, content ?? "");
+      }
+      if (!resolvedPath) {
+        set({ statusMessage: "Could not save script before bookmarking" });
+        return null;
+      }
+      const baseConnId = getBaseConnectionId(connectionId);
+      const existing = get().scriptBookmarks.find(
+        (b) =>
+          b.filePath === resolvedPath &&
+          b.connectionId === baseConnId &&
+          b.databaseName === databaseName &&
+          b.name === name
+      );
+      if (existing) {
+        set({ statusMessage: `Bookmarked "${existing.name}" to Scripts` });
+        return existing;
+      }
+      const saved = await api.saveScriptBookmark({
+        id: "",
+        name,
+        filePath: resolvedPath,
+        connectionId: baseConnId,
+        databaseName,
+        createdAt: new Date().toISOString(),
+      });
+      set((s) => {
+        const exists = s.scriptBookmarks.some((b) => b.id === saved.id);
+        return {
+          scriptBookmarks: exists
+            ? s.scriptBookmarks.map((b) => (b.id === saved.id ? saved : b))
+            : [...s.scriptBookmarks, saved],
+          statusMessage: `Bookmarked "${saved.name}" to Scripts`,
+        };
+      });
+      return saved;
+    } catch (err) {
+      set({ statusMessage: `Failed to bookmark script: ${String(err)}` });
+      return null;
+    }
+  },
+
+  removeScriptBookmark: async (bookmarkId) => {
+    try {
+      await api.deleteScriptBookmark(bookmarkId);
+      set((s) => ({
+        scriptBookmarks: s.scriptBookmarks.filter((b) => b.id !== bookmarkId),
+        statusMessage: "Removed script bookmark",
+      }));
+    } catch (err) {
+      set({ statusMessage: `Failed to remove bookmark: ${String(err)}` });
+    }
   },
 
   openExtensionsTab: (connectionId, paneId) => {
@@ -960,6 +1421,8 @@ export const useAppStore = create<AppState>((set, get) => ({
                   ...t,
                   initialDbSection,
                   highlightedTriggerName: options?.highlightedTriggerName,
+                  highlightedSubscriptionName:
+                    options?.highlightedSubscriptionName,
                   navNonce: (t.navNonce ?? 0) + 1,
                 }
               : t
@@ -990,6 +1453,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         connectionId,
         initialDbSection,
         highlightedTriggerName: options?.highlightedTriggerName,
+        highlightedSubscriptionName: options?.highlightedSubscriptionName,
         navNonce: 1,
       };
       return {
@@ -1060,7 +1524,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       state.dismissConnectionErrorPopup();
       return;
     }
-    if (state.createSubscriptionConnectionId) {
+    if (state.createSubscriptionTarget) {
       state.closeCreateSubscriptionModal();
       return;
     }

@@ -1,5 +1,26 @@
 # Release Notes
 
+## v0.1.9 (2026-12-25)
+
+### Features & Improvements
+- **SQL Script Files, Auto-Saved Temp Scripts & Script Bookmarks**:
+  - Automatically saves new SQL editor tabs to local temporary files (`~/.db-client/tmp-scripts/<host>_<database>_<YYYY-MM-DD>_<HH-mm-ss>.sql` using local time).
+  - Added **Save (`Cmd/Ctrl+S`)**, **Save As**, **Open SQL File (`Cmd/Ctrl+O`)**, and **Bookmark** actions in the SQL Editor, Top Toolbar, and empty workspace screen, backed by new Tauri file and bookmark commands (`save_tmp_script_file`, `write_script_file`, `read_script_file`, `list_script_bookmarks`, `save_script_bookmark`, `delete_script_bookmark`).
+  - Added a **Scripts** folder in the left sidebar database tree showing bookmarked scripts per connection and database with click-to-open and management actions.
+  - Added an **Open as Script** button in the Data Grid's **Show SQL** bar to open the active table query in a new SQL script tab.
+- **PostgreSQL Subscription Details & Edit Support**:
+  - Enriched PostgreSQL subscription introspection (`pg_subscription`, `SubscriptionInfo`) to load enabled status, connection info, slot name, publications, owner, and synchronous commit settings.
+  - Added **Edit Subscription** support (`update_subscription` backend command and `CreateSubscriptionModal` edit mode with live `ALTER SUBSCRIPTION` SQL preview) for renaming, updating connection strings, publications, slot names, toggling enable/disable, and refreshing publications.
+  - Upgraded **Database Properties → Subscriptions** with a full details table, bottom detail panel with copyable DDL, right-click context menu (**View**, **Edit**, **Enable/Disable**, **Drop**), and clickable sidebar **Subscriptions** items.
+- **DBeaver-Style SQL Autocomplete Auto-Aliasing & Qualified Columns**:
+  - Added smart table alias generation (`generateTableAlias`, e.g. `category` → `c`, `film_actor` → `fa`, `UserProfile` → `up`) for `FROM` / `JOIN` clauses while avoiding SQL reserved keywords and collisions with already-used aliases.
+  - Enhanced context-aware column completions to qualify columns with `alias.` or `table.` when appropriate while keeping `UPDATE SET` and `INSERT INTO (...)` column lists unqualified.
+- **Responsive Toolbar & Status Bar Layout**:
+  - Improved `TopToolbar` and `StatusBar` responsiveness with non-wrapping controls and breakpoint-aware labels for cleaner layout on narrower windows.
+
+### Testing
+- Added Vitest suite (`script_files_and_bookmarks.test.tsx`) and expanded autocomplete & UI tests covering temp script auto-saving, Save/Save As/Open, Scripts tree bookmarks, Data Grid **Open as Script**, auto-alias SQL autocomplete, and PostgreSQL subscription details/editing/dropping (40 tests passing across 5 suites).
+
 ## v0.1.8 (2026-12-25)
 
 ### Features & Improvements

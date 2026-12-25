@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../../api/tauri";
+import { useAppStore } from "../../store/useAppStore";
 import type {
   CellEdit,
   DistinctValueCount,
@@ -282,6 +283,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   tableName,
   metadata,
 }) => {
+  const openSqlTab = useAppStore((s) => s.openSqlTab);
   const [result, setResult] = useState<QueryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -1240,13 +1242,32 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
       {showSql && (
         <div className="px-3 py-1.5 bg-[#191a1c] border-b border-[#393b40] font-mono text-[11px] text-[#9cdcfe] flex items-center justify-between gap-2 shrink-0">
           <span className="truncate">{result?.sql || `SELECT * FROM "${tableName}"`}</span>
-          <button
-            onClick={() => navigator.clipboard.writeText(result?.sql || "")}
-            className="text-[#8c919b] hover:text-[#dfe1e5] shrink-0 cursor-pointer"
-            title="Copy SQL"
-          >
-            <Copy className="w-3 h-3" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const sqlText = result?.sql || `SELECT * FROM "${tableName}"`;
+                openSqlTab?.(connectionId, sqlText);
+              }}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#2b2d30] hover:bg-[#393b40] border border-[#393b40] text-[#dfe1e5] font-sans text-[11px] cursor-pointer transition-colors"
+              title="Open query as new SQL script file"
+            >
+              <FileCode2 className="w-3 h-3 text-amber-400" />
+              <span>Open as Script</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigator.clipboard.writeText(
+                  result?.sql || `SELECT * FROM "${tableName}"`
+                )
+              }
+              className="p-1 rounded hover:bg-[#2b2d30] text-[#8c919b] hover:text-[#dfe1e5] shrink-0 cursor-pointer"
+              title="Copy SQL"
+            >
+              <Copy className="w-3 h-3" />
+            </button>
+          </div>
         </div>
       )}
 
