@@ -4,9 +4,9 @@ use crate::models::{
     CreatePublicationRequest, CreateRoleRequest, CreateSubscriptionRequest,
     CreateTablespaceRequest, CreateTriggerRequest, CreateViewRequest,
     DataTypeInfo, DatabasePropertiesInfo, DbEngine, DbRoleInfo, DbSettingInfo, DistinctValueCount,
-    ExtensionInfo, ForeignKeyInfo, IndexInfo, KeyInfo, QueryColumn, QueryResult, RoleDetailInfo,
-    RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, SchemaObjectGroup, SearchHit,
-    SequenceInfo, TableMetadata, TriggerInfo, UpdateRoleRequest,
+    EventTriggerInfo, ExtensionInfo, ForeignKeyInfo, IndexInfo, KeyInfo, QueryColumn, QueryResult,
+    RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata,
+    SchemaObjectGroup, SearchHit, SequenceInfo, TableMetadata, TriggerInfo, UpdateRoleRequest,
 };
 use async_trait::async_trait;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode};
@@ -354,10 +354,26 @@ impl DatabaseAdapter for PostgresAdapter {
 
         // 7. Triggers
         if let Ok(trig_rows) = sqlx::query(
-            "SELECT trigger_schema, trigger_name, event_object_table, action_timing, event_manipulation, action_statement
-             FROM information_schema.triggers
-             WHERE trigger_schema NOT IN ('pg_catalog', 'information_schema')
-             ORDER BY trigger_schema, trigger_name",
+            "SELECT it.trigger_schema,
+                    it.trigger_name,
+                    it.event_object_table,
+                    it.action_timing,
+                    it.event_manipulation,
+                    COALESCE(
+                        (SELECT pg_get_triggerdef(t.oid)
+                         FROM pg_trigger t
+                         JOIN pg_class c ON c.oid = t.tgrelid
+                         JOIN pg_namespace n ON n.oid = c.relnamespace
+                         WHERE n.nspname = it.trigger_schema
+                           AND c.relname = it.event_object_table
+                           AND t.tgname = it.trigger_name
+                           AND NOT t.tgisinternal
+                         LIMIT 1),
+                        it.action_statement
+                    ) AS trigger_definition
+             FROM information_schema.triggers it
+             WHERE it.trigger_schema NOT IN ('pg_catalog', 'information_schema')
+             ORDER BY it.trigger_schema, it.trigger_name",
         )
         .fetch_all(&self.pool)
         .await
@@ -370,7 +386,7 @@ impl DatabaseAdapter for PostgresAdapter {
                         table_name: r.try_get("event_object_table").unwrap_or_default(),
                         timing: r.try_get("action_timing").ok(),
                         event: r.try_get("event_manipulation").ok(),
-                        definition: r.try_get("action_statement").ok(),
+                        definition: r.try_get("trigger_definition").ok(),
                     });
                 }
             }
@@ -378,9 +394,58 @@ impl DatabaseAdapter for PostgresAdapter {
 
         // 8. Database-level objects: Event Triggers, Publications, Subscriptions
         let mut event_triggers = Vec::new();
-        if let Ok(rows) = sqlx::query("SELECT evtname FROM pg_event_trigger ORDER BY evtname")
-            .fetch_all(&self.pool)
-            .await
+        let mut event_trigger_details = Vec::new();
+        if let Ok(rows) = sqlx::query(
+            "SELECT et.evtname,
+                    et.evtevent,
+                    et.evtenabled::text AS evtenabled,
+                    et.evttags,
+                    pg_get_userbyid(et.evtowner) AS owner,
+                    CASE WHEN n.nspname IS NOT NULL AND p.proname IS NOT NULL
+                         THEN n.nspname || '.' || p.proname
+                         ELSE p.proname
+                    END AS function_name
+             FROM pg_event_trigger et
+             LEFT JOIN pg_proc p ON p.oid = et.evtfoid
+             LEFT JOIN pg_namespace n ON n.oid = p.pronamespace
+             ORDER BY et.evtname",
+        )
+        .fetch_all(&self.pool)
+        .await
+        {
+            for r in rows {
+                if let Ok(n) = r.try_get::<String, _>("evtname") {
+                    let enabled = r
+                        .try_get::<Option<String>, _>("evtenabled")
+                        .ok()
+                        .flatten()
+                        .map(|code| match code.as_str() {
+                            "O" => "Enabled".to_string(),
+                            "D" => "Disabled".to_string(),
+                            "R" => "Replica".to_string(),
+                            "A" => "Always".to_string(),
+                            other => other.to_string(),
+                        });
+                    let tags = r
+                        .try_get::<Option<Vec<String>>, _>("evttags")
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                    event_triggers.push(n.clone());
+                    event_trigger_details.push(EventTriggerInfo {
+                        name: n,
+                        event: r.try_get("evtevent").ok(),
+                        function_name: r.try_get("function_name").ok(),
+                        owner: r.try_get("owner").ok(),
+                        enabled,
+                        tags,
+                    });
+                }
+            }
+        } else if let Ok(rows) =
+            sqlx::query("SELECT evtname FROM pg_event_trigger ORDER BY evtname")
+                .fetch_all(&self.pool)
+                .await
         {
             for r in rows {
                 if let Ok(n) = r.try_get::<String, _>("evtname") {
@@ -570,6 +635,7 @@ impl DatabaseAdapter for PostgresAdapter {
             extensions,
             schemas,
             event_triggers,
+            event_trigger_details,
             publications,
             subscriptions,
             tablespaces,
@@ -772,10 +838,25 @@ impl DatabaseAdapter for PostgresAdapter {
         // Triggers for this table
         let mut triggers = Vec::new();
         if let Ok(trig_rows) = sqlx::query(
-            "SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement
-             FROM information_schema.triggers
-             WHERE trigger_schema = $1 AND event_object_table = $2
-             ORDER BY trigger_name",
+            "SELECT it.trigger_name,
+                    it.event_object_table,
+                    it.action_timing,
+                    it.event_manipulation,
+                    COALESCE(
+                        (SELECT pg_get_triggerdef(t.oid)
+                         FROM pg_trigger t
+                         JOIN pg_class c ON c.oid = t.tgrelid
+                         JOIN pg_namespace n ON n.oid = c.relnamespace
+                         WHERE n.nspname = it.trigger_schema
+                           AND c.relname = it.event_object_table
+                           AND t.tgname = it.trigger_name
+                           AND NOT t.tgisinternal
+                         LIMIT 1),
+                        it.action_statement
+                    ) AS trigger_definition
+             FROM information_schema.triggers it
+             WHERE it.trigger_schema = $1 AND it.event_object_table = $2
+             ORDER BY it.trigger_name",
         )
         .bind(schema_name)
         .bind(bare_table)
@@ -788,7 +869,7 @@ impl DatabaseAdapter for PostgresAdapter {
                     table_name: r.try_get("event_object_table").unwrap_or_default(),
                     timing: r.try_get("action_timing").ok(),
                     event: r.try_get("event_manipulation").ok(),
-                    definition: r.try_get("action_statement").ok(),
+                    definition: r.try_get("trigger_definition").ok(),
                 });
             }
         }

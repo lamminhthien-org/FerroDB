@@ -96,6 +96,7 @@ type ContextMenuState =
   | { kind: "roles"; conn: ConnectionConfig; x: number; y: number }
   | { kind: "tablespaces"; conn: ConnectionConfig; x: number; y: number }
   | { kind: "eventTriggers"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "eventTrigger"; conn: ConnectionConfig; triggerName: string; x: number; y: number }
   | { kind: "functions"; conn: ConnectionConfig; schemaName?: string; x: number; y: number }
   | { kind: "function"; conn: ConnectionConfig; schemaName?: string; fnName: string; x: number; y: number }
   | { kind: "triggers"; conn: ConnectionConfig; tableName?: string; schemaName?: string; x: number; y: number }
@@ -752,6 +753,65 @@ export function LeftSidebar() {
               ))}
             </TreeBranch>
 
+            {/* Triggers */}
+            <TreeBranch
+              label="Triggers"
+              count={(sg.triggers ?? []).length}
+              icon={<Zap className="w-3.5 h-3.5 text-orange-400" />}
+              isOpen={Boolean(expanded[`${sKey}:triggers`])}
+              onToggle={() => toggle(`${sKey}:triggers`)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "triggers",
+                  conn,
+                  schemaName: sg.name,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+                setActiveSubmenu(null);
+              }}
+              indent={2}
+            >
+              {(sg.triggers ?? []).map((tr, idx) => {
+                const qualifiedTable =
+                  sg.name !== "public" && !tr.tableName.includes(".")
+                    ? `${sg.name}.${tr.tableName}`
+                    : tr.tableName;
+                return (
+                  <div
+                    key={`${tr.tableName}:${tr.name}:${tr.event ?? ""}:${idx}`}
+                    onClick={() =>
+                      openTableTab(conn.id, qualifiedTable, undefined, {
+                        subTab: "properties",
+                        propSection: "triggers",
+                        highlightedTriggerName: tr.name,
+                      })
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setContextMenu({
+                        kind: "trigger",
+                        conn,
+                        tableName: qualifiedTable,
+                        triggerName: tr.name,
+                        schemaName: sg.name,
+                        x: e.clientX,
+                        y: e.clientY,
+                      });
+                      setActiveSubmenu(null);
+                    }}
+                    title={`View trigger ${tr.name} on ${qualifiedTable}`}
+                    className="pl-14 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
+                  >
+                    {tr.name}
+                  </div>
+                );
+              })}
+            </TreeBranch>
+
             {/* Data types */}
             <TreeBranch
               label="Data types"
@@ -841,7 +901,25 @@ export function LeftSidebar() {
           {eventTriggers.map((et) => (
             <div
               key={et}
-              className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] truncate"
+              onClick={() =>
+                openDatabaseTab(conn.id, "eventTriggers", undefined, {
+                  highlightedTriggerName: et,
+                })
+              }
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "eventTrigger",
+                  conn,
+                  triggerName: et,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+                setActiveSubmenu(null);
+              }}
+              title={`View event trigger ${et}`}
+              className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
             >
               {et}
             </div>
@@ -2447,6 +2525,45 @@ export function LeftSidebar() {
                   <span>View Event Triggers</span>
                 </span>
                 <span className="text-[10px] text-[#858585]">F4</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "eventTrigger" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const { conn, triggerName } = contextMenu;
+                  setContextMenu(null);
+                  openDatabaseTab(conn.id, "eventTriggers", undefined, {
+                    highlightedTriggerName: triggerName,
+                  });
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <Zap className="w-3.5 h-3.5 text-orange-400" />
+                <span>View Event Trigger</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, triggerName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    await api.dropEventTrigger(conn.id, triggerName);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(`Dropped event trigger "${triggerName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Drop event trigger failed: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#5a1d1d] hover:text-red-200 text-red-400 text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Drop Event Trigger</span>
               </button>
             </>
           )}

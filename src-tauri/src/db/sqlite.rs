@@ -401,6 +401,7 @@ impl DatabaseAdapter for SqliteAdapter {
                 extensions: Vec::new(),
                 schemas: Vec::new(),
                 event_triggers: Vec::new(),
+                event_trigger_details: Vec::new(),
                 publications: Vec::new(),
                 subscriptions: Vec::new(),
                 tablespaces: Vec::new(),

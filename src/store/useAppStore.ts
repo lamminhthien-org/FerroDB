@@ -154,7 +154,10 @@ interface AppState {
   openDatabaseTab: (
     connectionId: string,
     initialDbSection?: EditorTab["initialDbSection"],
-    paneId?: string
+    paneId?: string,
+    options?: {
+      highlightedTriggerName?: string;
+    }
   ) => void;
   openRoleTab: (
     connectionId: string,
@@ -938,7 +941,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
-  openDatabaseTab: (connectionId, initialDbSection = "extensions", paneId) => {
+  openDatabaseTab: (
+    connectionId,
+    initialDbSection = "extensions",
+    paneId,
+    options
+  ) => {
     const id = `database:${connectionId}`;
     const conn = get().connections.find((c) => c.id === getBaseConnectionId(connectionId));
     const dbName =
@@ -951,6 +959,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               ? {
                   ...t,
                   initialDbSection,
+                  highlightedTriggerName: options?.highlightedTriggerName,
                   navNonce: (t.navNonce ?? 0) + 1,
                 }
               : t
@@ -980,6 +989,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         title: dbName,
         connectionId,
         initialDbSection,
+        highlightedTriggerName: options?.highlightedTriggerName,
         navNonce: 1,
       };
       return {

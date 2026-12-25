@@ -530,6 +530,17 @@ describe("Connection Wizard, Sidebar, and Modals UI E2E", () => {
       });
       await user.click(createEtBtn);
       expect(mockOpenCreateEventTriggerModal).toHaveBeenCalledWith("pg-1");
+
+      // Expand Event Triggers and click an event trigger item to view its details
+      await user.click(eventTriggersBtn);
+      const auditDdlItem = await screen.findByText("audit_ddl");
+      await user.click(auditDdlItem);
+      expect(mockOpenDatabaseTab).toHaveBeenCalledWith(
+        "pg-1",
+        "eventTriggers",
+        undefined,
+        { highlightedTriggerName: "audit_ddl" }
+      );
     });
   });
 });

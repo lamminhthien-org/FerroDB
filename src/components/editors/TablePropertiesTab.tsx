@@ -156,12 +156,37 @@ export const TablePropertiesTab: React.FC<TablePropertiesTabProps> = ({
     initialSection ?? "columns"
   );
   const [copiedDdl, setCopiedDdl] = useState(false);
+  const [selectedTriggerName, setSelectedTriggerName] = useState<string | null>(
+    highlightedTriggerName ?? null
+  );
+  const [copiedTriggerDef, setCopiedTriggerDef] = useState(false);
 
   useEffect(() => {
     if (initialSection) {
       setSection(initialSection);
     }
-  }, [navNonce, initialSection]);
+    if (highlightedTriggerName) {
+      setSelectedTriggerName(highlightedTriggerName);
+    }
+  }, [navNonce, initialSection, highlightedTriggerName]);
+
+  const selectedTrigger = useMemo(() => {
+    if (!metadata || !selectedTriggerName) return null;
+    return (
+      metadata.triggers.find((tr) => tr.name === selectedTriggerName) ?? null
+    );
+  }, [metadata, selectedTriggerName]);
+
+  const handleCopyTriggerDef = async () => {
+    if (!selectedTrigger?.definition) return;
+    try {
+      await navigator.clipboard.writeText(selectedTrigger.definition);
+      setCopiedTriggerDef(true);
+      setTimeout(() => setCopiedTriggerDef(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const navItems: {
     id: PropSection;
@@ -679,64 +704,120 @@ export const TablePropertiesTab: React.FC<TablePropertiesTabProps> = ({
           )}
 
           {section === "triggers" && (
-            <table className="w-full text-xs border-collapse">
-              <thead className="sticky top-0 bg-[#2b2d30] text-[#b5bac1] border-b border-[#393b40]">
-                <tr>
-                  <th className="px-3 py-1.5 text-left font-medium border-r border-[#393b40]">
-                    Trigger Name
-                  </th>
-                  <th className="px-3 py-1.5 text-left font-medium w-28 border-r border-[#393b40]">
-                    Timing
-                  </th>
-                  <th className="px-3 py-1.5 text-left font-medium w-28 border-r border-[#393b40]">
-                    Event
-                  </th>
-                  <th className="px-3 py-1.5 text-left font-medium">
-                    Definition
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {metadata?.triggers.map((tr, idx) => {
-                  const isHighlighted =
-                    Boolean(highlightedTriggerName) &&
-                    tr.name === highlightedTriggerName;
-                  return (
-                    <tr
-                      key={`${tr.name}:${tr.event ?? ""}:${idx}`}
-                      className={`border-b border-[#2b2d30] align-top transition-colors ${
-                        isHighlighted
-                          ? "bg-[#3574f0]/25 hover:bg-[#3574f0]/30"
-                          : "hover:bg-[#2b2d30]/70"
-                      }`}
-                    >
-                      <td className="px-3 py-1.5 font-mono border-r border-[#2b2d30]">
-                        {tr.name}
-                      </td>
-                      <td className="px-3 py-1.5 border-r border-[#2b2d30]">
-                        {tr.timing || "—"}
-                      </td>
-                      <td className="px-3 py-1.5 border-r border-[#2b2d30]">
-                        {tr.event || "—"}
-                      </td>
-                      <td className="px-3 py-1.5 font-mono text-[#b5bac1] whitespace-pre-wrap">
-                        {tr.definition || "—"}
-                      </td>
+            <div className="flex flex-col h-full min-h-0">
+              <div className="flex-1 min-h-0 overflow-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="sticky top-0 bg-[#2b2d30] text-[#b5bac1] border-b border-[#393b40]">
+                    <tr>
+                      <th className="px-3 py-1.5 text-left font-medium border-r border-[#393b40]">
+                        Trigger Name
+                      </th>
+                      <th className="px-3 py-1.5 text-left font-medium w-28 border-r border-[#393b40]">
+                        Timing
+                      </th>
+                      <th className="px-3 py-1.5 text-left font-medium w-28 border-r border-[#393b40]">
+                        Event
+                      </th>
+                      <th className="px-3 py-1.5 text-left font-medium">
+                        Definition
+                      </th>
                     </tr>
-                  );
-                })}
-                {(!metadata || metadata.triggers.length === 0) && (
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-4 py-8 text-center text-[#8c919b]"
-                    >
-                      No triggers defined
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {metadata?.triggers.map((tr, idx) => {
+                      const isSelected =
+                        Boolean(selectedTriggerName) &&
+                        tr.name === selectedTriggerName;
+                      const isHighlighted =
+                        isSelected ||
+                        (Boolean(highlightedTriggerName) &&
+                          tr.name === highlightedTriggerName);
+                      return (
+                        <tr
+                          key={`${tr.name}:${tr.event ?? ""}:${idx}`}
+                          onClick={() => setSelectedTriggerName(tr.name)}
+                          className={`border-b border-[#2b2d30] align-top transition-colors cursor-pointer ${
+                            isHighlighted
+                              ? "bg-[#3574f0]/25 hover:bg-[#3574f0]/30"
+                              : "hover:bg-[#2b2d30]/70"
+                          }`}
+                        >
+                          <td className="px-3 py-1.5 font-mono border-r border-[#2b2d30]">
+                            {tr.name}
+                          </td>
+                          <td className="px-3 py-1.5 border-r border-[#2b2d30]">
+                            {tr.timing || "—"}
+                          </td>
+                          <td className="px-3 py-1.5 border-r border-[#2b2d30]">
+                            {tr.event || "—"}
+                          </td>
+                          <td className="px-3 py-1.5 font-mono text-[#b5bac1] whitespace-pre-wrap">
+                            {tr.definition || "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {(!metadata || metadata.triggers.length === 0) && (
+                      <tr>
+                        <td
+                          colSpan={4}
+                          className="px-4 py-8 text-center text-[#8c919b]"
+                        >
+                          No triggers defined
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {selectedTrigger && (
+                <div className="border-t border-[#393b40] bg-[#25262a] p-3 shrink-0 select-text">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Zap className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                      <span className="font-semibold text-[#dfe1e5] truncate">
+                        Trigger: {selectedTrigger.name}
+                      </span>
+                      {selectedTrigger.timing && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#393b40] text-[10px] font-mono text-[#b5bac1]">
+                          {selectedTrigger.timing}
+                        </span>
+                      )}
+                      {selectedTrigger.event && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#393b40] text-[10px] font-mono text-[#b5bac1]">
+                          {selectedTrigger.event}
+                        </span>
+                      )}
+                    </div>
+                    {selectedTrigger.definition && (
+                      <button
+                        type="button"
+                        onClick={handleCopyTriggerDef}
+                        className="flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-[#1e1f22] border border-[#393b40] hover:bg-[#393b40] text-[#dfe1e5] cursor-pointer shrink-0"
+                      >
+                        {copiedTriggerDef ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Definition</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <pre className="p-2.5 rounded bg-[#1e1f22] border border-[#393b40] font-mono text-xs leading-relaxed whitespace-pre-wrap overflow-auto max-h-44">
+                    {selectedTrigger.definition
+                      ? highlightSql(selectedTrigger.definition)
+                      : "No trigger definition available."}
+                  </pre>
+                </div>
+              )}
+            </div>
           )}
 
           {section === "ddl" && (

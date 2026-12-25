@@ -70,6 +70,15 @@ export interface TriggerInfo {
   definition?: string | null;
 }
 
+export interface EventTriggerInfo {
+  name: string;
+  event?: string | null;
+  functionName?: string | null;
+  owner?: string | null;
+  enabled?: string | null;
+  tags: string[];
+}
+
 export interface SequenceInfo {
   name: string;
   currentValue?: number | null;
@@ -264,6 +273,7 @@ export interface SchemaMetadata {
   extensions: ExtensionInfo[];
   schemas?: SchemaObjectGroup[];
   eventTriggers?: string[];
+  eventTriggerDetails?: EventTriggerInfo[];
   publications?: string[];
   subscriptions?: string[];
   tablespaces?: string[];

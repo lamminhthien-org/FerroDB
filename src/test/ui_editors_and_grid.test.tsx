@@ -80,6 +80,16 @@ const mockStoreState = {
         },
       ],
       eventTriggers: ["trg_ddl_audit"],
+      eventTriggerDetails: [
+        {
+          name: "trg_ddl_audit",
+          event: "ddl_command_end",
+          functionName: "public.log_ddl",
+          owner: "postgres",
+          enabled: "Enabled",
+          tags: ["CREATE TABLE", "DROP TABLE"],
+        },
+      ],
       publications: ["pub_main"],
       subscriptions: [],
       tablespaces: ["pg_default", "pg_global"],
@@ -615,6 +625,29 @@ describe("TablePropertiesTab UI E2E", () => {
     await user.click(screen.getAllByTitle("Refresh metadata")[0]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
+
+  it("opens trigger detail panel when clicking a trigger row", async () => {
+    const user = userEvent.setup();
+    render(
+      <TablePropertiesTab
+        metadata={sampleTableMetadata}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        initialSection="triggers"
+      />
+    );
+
+    const triggerCell = screen.getByText("trg_users_updated");
+    await user.click(triggerCell);
+
+    expect(
+      screen.getByText("Trigger: trg_users_updated")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Copy Definition/i })
+    ).toBeInTheDocument();
+  });
 });
 
 describe("DatabasePropertiesTab UI E2E", () => {
@@ -672,5 +705,28 @@ describe("DatabasePropertiesTab UI E2E", () => {
     const rolesTable = screen.getByRole("table");
     expect(within(rolesTable).getByText("postgres")).toBeInTheDocument();
     expect(within(rolesTable).getByText("app_user")).toBeInTheDocument();
+  });
+
+  it("displays event trigger details and DDL when an event trigger is highlighted or clicked", async () => {
+    const tab: EditorTab = {
+      id: "db-props-et",
+      type: "database",
+      title: "app_db",
+      connectionId: "conn-1",
+      initialDbSection: "eventTriggers",
+      highlightedTriggerName: "trg_ddl_audit",
+    };
+
+    render(<DatabasePropertiesTab tab={tab} />);
+
+    expect(screen.getByText("trg_ddl_audit")).toBeInTheDocument();
+    expect(screen.getAllByText("ddl_command_end").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("public.log_ddl").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Event Trigger: trg_ddl_audit")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/CREATE EVENT TRIGGER "trg_ddl_audit"/)
+    ).toBeInTheDocument();
   });
 });

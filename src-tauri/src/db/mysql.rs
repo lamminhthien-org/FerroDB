@@ -285,6 +285,7 @@ impl DatabaseAdapter for MysqlAdapter {
             extensions,
             schemas: Vec::new(),
             event_triggers: Vec::new(),
+            event_trigger_details: Vec::new(),
             publications: Vec::new(),
             subscriptions: Vec::new(),
             tablespaces: Vec::new(),

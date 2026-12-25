@@ -114,6 +114,18 @@ pub struct TriggerInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EventTriggerInfo {
+    pub name: String,
+    pub event: Option<String>,
+    pub function_name: Option<String>,
+    pub owner: Option<String>,
+    pub enabled: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SequenceInfo {
     pub name: String,
     pub current_value: Option<i64>,
@@ -233,6 +245,8 @@ pub struct SchemaMetadata {
     pub schemas: Vec<SchemaObjectGroup>,
     #[serde(default)]
     pub event_triggers: Vec<String>,
+    #[serde(default)]
+    pub event_trigger_details: Vec<EventTriggerInfo>,
     #[serde(default)]
     pub publications: Vec<String>,
     #[serde(default)]

@@ -1,5 +1,20 @@
 # Release Notes
 
+## v0.1.8 (2026-12-25)
+
+### Features & Improvements
+- **Clickable Event Triggers & Full Event Trigger Details (PostgreSQL)**:
+  - Made individual **Event Triggers** in the left sidebar clickable to open **Database Properties → Event Triggers** with the selected trigger highlighted, and added a right-click context menu (**View Event Trigger**, **Drop Event Trigger**).
+  - Enriched PostgreSQL backend introspection (`pg_event_trigger`) to fetch event type, target function, enabled status, owner, and command tags (`EventTriggerInfo`).
+  - Upgraded the **Event Triggers** tab in **Database Properties** from a names-only list to a full details table with a bottom detail panel and copyable `CREATE EVENT TRIGGER` DDL.
+- **Schema-Level Triggers & Clickable Table Trigger Detail Panel**:
+  - Added a **Triggers** tree branch under each PostgreSQL schema in the left sidebar so table triggers can be browsed and opened directly at the schema level.
+  - Made rows in **Table Properties → Triggers** clickable to display a bottom **Trigger Detail** panel with timing, event, syntax-highlighted SQL definition, and a **Copy Definition** button (auto-opened when navigating from the sidebar).
+  - Upgraded PostgreSQL table trigger introspection to use `pg_get_triggerdef(t.oid)` (with fallback to `action_statement`) so full `CREATE TRIGGER` DDL is displayed.
+
+### Testing
+- Added Vitest UI tests covering clicking sidebar Event Triggers, viewing Event Trigger details & DDL in `DatabasePropertiesTab`, and opening the Trigger Detail panel in `TablePropertiesTab` (29 UI tests passing).
+
 ## v0.1.7 (2026-12-25)
 
 ### Features & Improvements

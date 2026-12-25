@@ -14,6 +14,7 @@ import {
   Trash2,
   RefreshCw,
   Check,
+  Copy,
   Loader2,
   ExternalLink,
 } from "lucide-react";
@@ -97,7 +98,12 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
   >(null);
   const [selectedEventTriggerName, setSelectedEventTriggerName] = useState<
     string | null
-  >(null);
+  >(
+    tab.initialDbSection === "eventTriggers"
+      ? (tab.highlightedTriggerName ?? null)
+      : null
+  );
+  const [copiedEventTriggerDdl, setCopiedEventTriggerDdl] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [dropping, setDropping] = useState(false);
 
@@ -105,7 +111,13 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
     if (tab.initialDbSection) {
       setActiveSection(tab.initialDbSection);
     }
-  }, [tab.initialDbSection, tab.navNonce]);
+    if (
+      tab.initialDbSection === "eventTriggers" &&
+      tab.highlightedTriggerName
+    ) {
+      setSelectedEventTriggerName(tab.highlightedTriggerName);
+    }
+  }, [tab.initialDbSection, tab.highlightedTriggerName, tab.navNonce]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -197,6 +209,48 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
   );
   const schemaGroups = schema?.schemas ?? [];
   const eventTriggers = schema?.eventTriggers ?? [];
+  const eventTriggerDetails = schema?.eventTriggerDetails ?? [];
+  const eventTriggerRows =
+    eventTriggerDetails.length > 0
+      ? eventTriggerDetails
+      : eventTriggers.map((name) => ({
+          name,
+          event: null,
+          functionName: null,
+          owner: null,
+          enabled: null,
+          tags: [] as string[],
+        }));
+  const selectedEventTrigger =
+    eventTriggerRows.find((et) => et.name === selectedEventTriggerName) ?? null;
+
+  const buildEventTriggerDdl = (et: (typeof eventTriggerRows)[number]) => {
+    const lines = [`CREATE EVENT TRIGGER "${et.name.replace(/"/g, '""')}"`];
+    if (et.event) lines.push(`  ON ${et.event}`);
+    if (et.tags && et.tags.length > 0) {
+      const formattedTags = et.tags
+        .map((tag) => `'${tag.replace(/'/g, "''")}'`)
+        .join(", ");
+      lines.push(`  WHEN TAG IN (${formattedTags})`);
+    }
+    if (et.functionName) {
+      lines.push(`  EXECUTE FUNCTION ${et.functionName}();`);
+    }
+    return lines.join("\n");
+  };
+
+  const handleCopyEventTriggerDdl = async () => {
+    if (!selectedEventTrigger) return;
+    try {
+      await navigator.clipboard.writeText(
+        buildEventTriggerDdl(selectedEventTrigger)
+      );
+      setCopiedEventTriggerDdl(true);
+      setTimeout(() => setCopiedEventTriggerDdl(false), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
   const publications = schema?.publications ?? [];
   const subscriptions = schema?.subscriptions ?? [];
   const tablespaces = schema?.tablespaces ?? [];
@@ -606,12 +660,142 @@ export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
             )}
 
             {activeSection === "eventTriggers" && (
-              <SimpleNameTable
-                items={eventTriggers}
-                emptyText="No event triggers found."
-                selectedItem={selectedEventTriggerName}
-                onSelect={setSelectedEventTriggerName}
-              />
+              <div className="flex flex-col h-full min-h-0">
+                <div className="flex-1 min-h-0 overflow-auto">
+                  <table className="w-full border-collapse text-left">
+                    <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+                      <tr>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Name
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Event
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Function
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Status
+                        </th>
+                        <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                          Owner
+                        </th>
+                        <th className="px-3 py-1.5 font-medium">Tags</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {eventTriggerRows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={6}
+                            className="px-4 py-8 text-center text-[#858585]"
+                          >
+                            No event triggers found.
+                          </td>
+                        </tr>
+                      ) : (
+                        eventTriggerRows.map((et) => {
+                          const selected =
+                            selectedEventTriggerName === et.name;
+                          return (
+                            <tr
+                              key={et.name}
+                              onClick={() =>
+                                setSelectedEventTriggerName(et.name)
+                              }
+                              className={`border-b border-[#2a2d2e] cursor-pointer transition-colors ${
+                                selected
+                                  ? "bg-[#094771] text-white"
+                                  : "hover:bg-[#2a2d2e]"
+                              }`}
+                            >
+                              <td className="px-3 py-1 font-mono border-r border-[#2a2d2e]">
+                                {et.name}
+                              </td>
+                              <td className="px-3 py-1 border-r border-[#2a2d2e]">
+                                {et.event || "—"}
+                              </td>
+                              <td className="px-3 py-1 font-mono border-r border-[#2a2d2e]">
+                                {et.functionName || "—"}
+                              </td>
+                              <td className="px-3 py-1 border-r border-[#2a2d2e]">
+                                {et.enabled || "—"}
+                              </td>
+                              <td className="px-3 py-1 border-r border-[#2a2d2e]">
+                                {et.owner || "—"}
+                              </td>
+                              <td className="px-3 py-1 font-mono text-[11px]">
+                                {et.tags && et.tags.length > 0
+                                  ? et.tags.join(", ")
+                                  : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {selectedEventTrigger && (
+                  <div className="border-t border-[#3c3c3c] bg-[#252526] p-3 shrink-0 select-text">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Zap className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                        <span className="font-semibold text-[#e0e0e0] truncate">
+                          Event Trigger: {selectedEventTrigger.name}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyEventTriggerDdl}
+                        className="flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[#1e1e1e] border border-[#3c3c3c] hover:bg-[#333337] text-[#d4d4d4] cursor-pointer shrink-0"
+                      >
+                        {copiedEventTriggerDdl ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-400" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy DDL</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2 text-[11px]">
+                      <div>
+                        <span className="text-[#858585]">Event: </span>
+                        <span className="font-mono text-[#d4d4d4]">
+                          {selectedEventTrigger.event || "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#858585]">Function: </span>
+                        <span className="font-mono text-[#d4d4d4]">
+                          {selectedEventTrigger.functionName || "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#858585]">Status: </span>
+                        <span className="text-[#d4d4d4]">
+                          {selectedEventTrigger.enabled || "—"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[#858585]">Owner: </span>
+                        <span className="text-[#d4d4d4]">
+                          {selectedEventTrigger.owner || "—"}
+                        </span>
+                      </div>
+                    </div>
+                    <pre className="p-2 rounded bg-[#1e1e1e] border border-[#3c3c3c] font-mono text-[11px] text-[#d4d4d4] whitespace-pre-wrap overflow-auto max-h-36">
+                      {buildEventTriggerDdl(selectedEventTrigger)}
+                    </pre>
+                  </div>
+                )}
+              </div>
             )}
 
             {activeSection === "publications" && (
