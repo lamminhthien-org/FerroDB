@@ -23,10 +23,18 @@ import {
   LayoutDashboard,
   Network,
   Info,
+  Layers,
 } from "lucide-react";
-import { useAppStore, getBaseConnectionId } from "../../store/useAppStore";
+import {
+  useAppStore,
+  getBaseConnectionId,
+  getScopedDatabaseName,
+} from "../../store/useAppStore";
 import { api } from "../../api/tauri";
 import type { TransactionMode } from "../../types";
+import { ChooseDatabaseSchemaModal } from "../modals/ChooseDatabaseSchemaModal";
+import { findLeaf, getFirstLeaf } from "../../utils/layoutTree";
+import { resolveActiveSchemaName } from "../../utils/sqlAutocomplete";
 
 export function TopToolbar() {
   const {
@@ -34,10 +42,14 @@ export function TopToolbar() {
     activeConnectionId,
     connectedIds,
     connectingIds,
+    schemas,
+    tabs,
+    activePaneId,
     transactionModes,
     readOnlyMap,
     layout,
     setActiveConnectionId,
+    setSqlTabContext,
     connect,
     disconnect,
     refreshSchema,
@@ -55,6 +67,7 @@ export function TopToolbar() {
   const [sqlMenuOpen, setSqlMenuOpen] = useState(false);
   const [txMenuOpen, setTxMenuOpen] = useState(false);
   const [rollbackMenuOpen, setRollbackMenuOpen] = useState(false);
+  const [chooseDbModalOpen, setChooseDbModalOpen] = useState(false);
   const sqlMenuRef = useRef<HTMLDivElement>(null);
   const txMenuRef = useRef<HTMLDivElement>(null);
   const rollbackMenuRef = useRef<HTMLDivElement>(null);
@@ -85,6 +98,26 @@ export function TopToolbar() {
     ? transactionModes[activeConnectionId] ?? "auto"
     : "auto";
   const isReadOnly = activeConnectionId ? Boolean(readOnlyMap[activeConnectionId]) : false;
+
+  const activeLeaf = findLeaf(layout, activePaneId) ?? getFirstLeaf(layout);
+  const activeTab = tabs.find((t) => t.id === activeLeaf.activeTabId) ?? null;
+  const activeMeta = activeConnectionId
+    ? schemas[activeConnectionId] ?? (baseActiveId ? schemas[baseActiveId] : undefined)
+    : undefined;
+  const activeDbName = activeConnectionId
+    ? getScopedDatabaseName(activeConnectionId) ??
+      activeMeta?.databaseName ??
+      activeConn?.database ??
+      ""
+    : "";
+  const activeSchemaName = resolveActiveSchemaName(
+    activeMeta ?? null,
+    activeTab?.type === "sql" ? activeTab.activeSchema : undefined
+  );
+  const activeDbSchemaLabel =
+    activeSchemaName && activeDbName
+      ? `${activeSchemaName}@${activeDbName}`
+      : activeDbName;
 
   const handleCommit = async () => {
     if (!activeConnectionId) return;
@@ -428,13 +461,13 @@ export function TopToolbar() {
       {/* Spacer */}
       <div className="flex-1" />
 
-      {/* Active Connection Selector */}
-      <div className="flex items-center gap-1.5">
+      {/* Active Connection & Database/Schema Selector (DBeaver style) */}
+      <div className="flex items-center gap-1">
         <span className="text-[11px] text-[#969696] hidden md:inline">Active:</span>
         <select
           value={baseActiveId ?? ""}
           onChange={(e) => setActiveConnectionId(e.target.value || null)}
-          className="h-6 max-w-[200px] bg-[#1e1e1e] border border-[#3c3c3c] rounded px-2 text-xs text-[#d4d4d4] focus:outline-none focus:border-[#007acc]"
+          className="h-6 max-w-[180px] bg-[#1e1e1e] border border-[#3c3c3c] rounded px-2 text-xs text-[#d4d4d4] focus:outline-none focus:border-[#007acc]"
         >
           {connections.length === 0 ? (
             <option value="">No connections</option>
@@ -447,7 +480,39 @@ export function TopToolbar() {
             ))
           )}
         </select>
+
+        {activeConnectionId && activeDbSchemaLabel && (
+          <button
+            type="button"
+            onClick={() => setChooseDbModalOpen(true)}
+            title="Choose Database/Schema"
+            className="h-6 flex items-center gap-1 px-2 rounded bg-[#1e1e1e] hover:bg-[#333337] border border-[#3c3c3c] text-[11px] text-[#d4d4d4] font-mono max-w-[170px] transition-colors"
+          >
+            {activeSchemaName ? (
+              <Layers className="w-3 h-3 text-amber-400 shrink-0" />
+            ) : (
+              <Database className="w-3 h-3 text-sky-400 shrink-0" />
+            )}
+            <span className="truncate">{activeDbSchemaLabel}</span>
+            <ChevronDown className="w-3 h-3 text-[#969696] shrink-0" />
+          </button>
+        )}
       </div>
+
+      {chooseDbModalOpen && activeConnectionId && (
+        <ChooseDatabaseSchemaModal
+          connectionId={activeConnectionId}
+          currentSchema={activeSchemaName}
+          onSelect={(nextConnId, nextSchema) => {
+            if (activeTab?.type === "sql") {
+              setSqlTabContext(activeTab.id, nextConnId, nextSchema);
+            } else {
+              setActiveConnectionId(nextConnId);
+            }
+          }}
+          onClose={() => setChooseDbModalOpen(false)}
+        />
+      )}
 
       <div className="w-px h-5 bg-[#3c3c3c] mx-1" />
 

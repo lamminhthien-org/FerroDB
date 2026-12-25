@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import { api } from "../../api/tauri";
 import {
   ChevronRight,
   ChevronDown,
@@ -24,7 +25,9 @@ import {
   Unplug,
   FolderInput,
   FileCode2,
+  Terminal,
   Loader2,
+  XCircle,
   GitBranch,
   Layers,
   HardDrive,
@@ -81,10 +84,28 @@ type ContextMenuState =
   | { kind: "empty"; x: number; y: number }
   | { kind: "folder"; folderName: string; x: number; y: number }
   | { kind: "connection"; conn: ConnectionConfig; x: number; y: number }
+  | {
+      kind: "database";
+      conn: ConnectionConfig;
+      dbName: string;
+      dbConnId: string;
+      x: number;
+      y: number;
+    }
   | { kind: "extensions"; conn: ConnectionConfig; x: number; y: number }
   | { kind: "roles"; conn: ConnectionConfig; x: number; y: number }
   | { kind: "tablespaces"; conn: ConnectionConfig; x: number; y: number }
-  | { kind: "eventTriggers"; conn: ConnectionConfig; x: number; y: number };
+  | { kind: "eventTriggers"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "functions"; conn: ConnectionConfig; schemaName?: string; x: number; y: number }
+  | { kind: "function"; conn: ConnectionConfig; schemaName?: string; fnName: string; x: number; y: number }
+  | { kind: "triggers"; conn: ConnectionConfig; tableName?: string; schemaName?: string; x: number; y: number }
+  | { kind: "trigger"; conn: ConnectionConfig; tableName: string; triggerName: string; schemaName?: string; x: number; y: number }
+  | { kind: "views"; conn: ConnectionConfig; schemaName?: string; x: number; y: number }
+  | { kind: "view"; conn: ConnectionConfig; schemaName?: string; viewName: string; x: number; y: number }
+  | { kind: "publications"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "publication"; conn: ConnectionConfig; pubName: string; x: number; y: number }
+  | { kind: "subscriptions"; conn: ConnectionConfig; x: number; y: number }
+  | { kind: "subscription"; conn: ConnectionConfig; subName: string; x: number; y: number };
 
 export function LeftSidebar() {
   const {
@@ -93,6 +114,8 @@ export function LeftSidebar() {
     activeConnectionId,
     connectedIds,
     connectingIds,
+    connectionErrors,
+    showConnectionErrorPopup,
     schemas,
     tableMetadataCache,
     loadConnections,
@@ -106,6 +129,10 @@ export function LeftSidebar() {
     openCreateRoleModal,
     openCreateTablespaceModal,
     openCreateEventTriggerModal,
+    openCreateFunctionModal,
+    openCreateTriggerModal,
+    openCreateViewModal,
+    setStatusMessage,
     setActiveConnectionId,
     connect,
     disconnect,
@@ -118,6 +145,8 @@ export function LeftSidebar() {
     openDatabaseTab,
     openRoleTab,
     openSqlTab,
+    openCreatePublicationModal,
+    openCreateSubscriptionModal,
   } = useAppStore();
 
   const [activeTopTab, setActiveTopTab] = useState<"connections" | "projects">(
@@ -127,9 +156,9 @@ export function LeftSidebar() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const [activeSubmenu, setActiveSubmenu] = useState<"create" | "move" | null>(
-    null
-  );
+  const [activeSubmenu, setActiveSubmenu] = useState<
+    "create" | "move" | "sql" | null
+  >(null);
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const [renamingFolder, setRenamingFolder] = useState<string | null>(null);
@@ -442,6 +471,18 @@ export function LeftSidebar() {
                   icon={<Zap className="w-3 h-3 text-orange-400" />}
                   isOpen={Boolean(expanded[`${tKey}:trigs`])}
                   onToggle={() => toggle(`${tKey}:trigs`)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      kind: "triggers",
+                      conn,
+                      tableName: tbl,
+                      schemaName: tbl.includes(".") ? tbl.split(".")[0] : undefined,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
                   indent={childIndent}
                 >
                   {meta.triggers.map((tr, idx) => (
@@ -454,6 +495,19 @@ export function LeftSidebar() {
                           highlightedTriggerName: tr.name,
                         })
                       }
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setContextMenu({
+                          kind: "trigger",
+                          conn,
+                          tableName: tbl,
+                          triggerName: tr.name,
+                          schemaName: tbl.includes(".") ? tbl.split(".")[0] : undefined,
+                          x: e.clientX,
+                          y: e.clientY,
+                        });
+                      }}
                       title={`View trigger ${tr.name} on ${tbl}`}
                       className={`${leafPad} pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate`}
                     >
@@ -537,12 +591,35 @@ export function LeftSidebar() {
               icon={<Eye className="w-3.5 h-3.5 text-indigo-400" />}
               isOpen={Boolean(expanded[`${sKey}:views`])}
               onToggle={() => toggle(`${sKey}:views`)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "views",
+                  conn,
+                  schemaName: sg.name,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
               indent={2}
             >
               {sg.views.map((v) => (
                 <div
                   key={v}
                   onClick={() => openTableTab(conn.id, v)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      kind: "view",
+                      conn,
+                      schemaName: sg.name,
+                      viewName: v,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
                   className="flex items-center gap-1.5 pl-14 pr-2 py-0.5 hover:bg-[#2a2d2e] cursor-pointer text-[#d4d4d4]"
                 >
                   <Eye className="w-3 h-3 text-indigo-300 shrink-0" />
@@ -606,6 +683,17 @@ export function LeftSidebar() {
               icon={<Braces className="w-3.5 h-3.5 text-amber-400" />}
               isOpen={Boolean(expanded[`${sKey}:functions`])}
               onToggle={() => toggle(`${sKey}:functions`)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "functions",
+                  conn,
+                  schemaName: sg.name,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
               indent={2}
             >
               {sg.functions.map((fn) => (
@@ -618,6 +706,18 @@ export function LeftSidebar() {
                       `${fn}.sql`
                     )
                   }
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      kind: "function",
+                      conn,
+                      schemaName: sg.name,
+                      fnName: fn,
+                      x: e.clientX,
+                      y: e.clientY,
+                    });
+                  }}
                   className="pl-14 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
                 >
                   {fn}
@@ -755,11 +855,34 @@ export function LeftSidebar() {
           icon={<Radio className="w-3.5 h-3.5 text-sky-400" />}
           isOpen={Boolean(expanded[`${conn.id}:publications`])}
           onToggle={() => toggle(`${conn.id}:publications`)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "publications",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+            setActiveSubmenu(null);
+          }}
         >
           {publications.map((pub) => (
             <div
               key={pub}
-              className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] truncate"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "publication",
+                  conn,
+                  pubName: pub,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+                setActiveSubmenu(null);
+              }}
+              className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
             >
               {pub}
             </div>
@@ -773,11 +896,34 @@ export function LeftSidebar() {
           icon={<Rss className="w-3.5 h-3.5 text-emerald-400" />}
           isOpen={Boolean(expanded[`${conn.id}:subscriptions`])}
           onToggle={() => toggle(`${conn.id}:subscriptions`)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "subscriptions",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+            setActiveSubmenu(null);
+          }}
         >
           {subscriptions.map((sub) => (
             <div
               key={sub}
-              className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] truncate"
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "subscription",
+                  conn,
+                  subName: sub,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+                setActiveSubmenu(null);
+              }}
+              className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
             >
               {sub}
             </div>
@@ -1023,11 +1169,32 @@ export function LeftSidebar() {
           icon={<Eye className="w-3.5 h-3.5 text-indigo-400" />}
           isOpen={Boolean(expanded[`${conn.id}:views`])}
           onToggle={() => toggle(`${conn.id}:views`)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "views",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
         >
           {schema.views.map((v) => (
             <div
               key={v}
               onClick={() => openTableTab(conn.id, v)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "view",
+                  conn,
+                  viewName: v,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
               className="flex items-center gap-1.5 pl-10 pr-2 py-0.5 hover:bg-[#2a2d2e] cursor-pointer text-[#d4d4d4]"
             >
               <Eye className="w-3 h-3 text-indigo-300" />
@@ -1092,6 +1259,16 @@ export function LeftSidebar() {
           icon={<Zap className="w-3.5 h-3.5 text-orange-400" />}
           isOpen={Boolean(expanded[`${conn.id}:triggers`])}
           onToggle={() => toggle(`${conn.id}:triggers`)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: "triggers",
+              conn,
+              x: e.clientX,
+              y: e.clientY,
+            });
+          }}
         >
           {schema.triggers.map((tr, idx) => (
             <div
@@ -1103,6 +1280,18 @@ export function LeftSidebar() {
                   highlightedTriggerName: tr.name,
                 })
               }
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({
+                  kind: "trigger",
+                  conn,
+                  tableName: tr.tableName,
+                  triggerName: tr.name,
+                  x: e.clientX,
+                  y: e.clientY,
+                });
+              }}
               title={`View trigger ${tr.name} on ${tr.tableName}`}
               className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
             >
@@ -1149,6 +1338,7 @@ export function LeftSidebar() {
     const isOpen = Boolean(expanded[connKey]);
     const isConnected = connectedIds.includes(conn.id);
     const isConnecting = connectingIds.includes(conn.id);
+    const connError = !isConnected && !isConnecting ? connectionErrors[conn.id] : undefined;
     const isActive = activeConnectionId
       ? getBaseConnectionId(activeConnectionId) === conn.id
       : false;
@@ -1203,12 +1393,27 @@ export function LeftSidebar() {
               <ChevronRight className="w-3.5 h-3.5 text-[#858585]" />
             )}
           </button>
-          <div className="relative">
-            <Database
-              className={`w-3.5 h-3.5 ${getEngineColor(conn.engine)}`}
-            />
-            {isConnected && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 absolute -right-0.5 -bottom-0.5 ring-1 ring-[#252526]" />
+          <div className="relative flex items-center gap-1 shrink-0">
+            <div className="relative">
+              <Database
+                className={`w-3.5 h-3.5 ${getEngineColor(conn.engine)}`}
+              />
+              {isConnected && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 absolute -right-0.5 -bottom-0.5 ring-1 ring-[#252526]" />
+              )}
+            </div>
+            {connError && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  showConnectionErrorPopup(conn.id, conn.name, connError);
+                }}
+                title={`Connection failed: ${connError} (click to view details)`}
+                className="p-0 rounded hover:bg-red-500/20 text-red-400 hover:text-red-300"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
           <span className="truncate flex-1">{conn.name}</span>
@@ -1263,6 +1468,18 @@ export function LeftSidebar() {
                     <div key={dbName}>
                       <div
                         onClick={() => void handleSelectDb()}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu({
+                            kind: "database",
+                            conn,
+                            dbName,
+                            dbConnId,
+                            x: e.clientX,
+                            y: e.clientY,
+                          });
+                        }}
                         title={
                           isDbConnected
                             ? `${dbName} (connected)`
@@ -1281,16 +1498,35 @@ export function LeftSidebar() {
                         ) : (
                           <ChevronRight className="w-3 h-3 text-[#858585] shrink-0" />
                         )}
-                        <div className="relative shrink-0">
-                          <Database
-                            className={`w-3.5 h-3.5 ${
-                              isDbConnected
-                                ? getEngineColor(conn.engine)
-                                : "text-[#7a7a7a]"
-                            }`}
-                          />
-                          {isDbConnected && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 absolute -right-0.5 -bottom-0.5 ring-1 ring-[#252526]" />
+                        <div className="relative flex items-center gap-1 shrink-0">
+                          <div className="relative">
+                            <Database
+                              className={`w-3.5 h-3.5 ${
+                                isDbConnected
+                                  ? getEngineColor(conn.engine)
+                                  : "text-[#7a7a7a]"
+                              }`}
+                            />
+                            {isDbConnected && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 absolute -right-0.5 -bottom-0.5 ring-1 ring-[#252526]" />
+                            )}
+                          </div>
+                          {!isDbConnected && !isDbConnecting && connectionErrors[dbConnId] && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                showConnectionErrorPopup(
+                                  dbConnId,
+                                  `${conn.name} / ${dbName}`,
+                                  connectionErrors[dbConnId]
+                                );
+                              }}
+                              title={`Connection failed: ${connectionErrors[dbConnId]} (click to view details)`}
+                              className="p-0 rounded hover:bg-red-500/20 text-red-400 hover:text-red-300"
+                            >
+                              <XCircle className="w-3 h-3" />
+                            </button>
                           )}
                         </div>
                         <span className="truncate flex-1">
@@ -1649,6 +1885,99 @@ export function LeftSidebar() {
 
           {contextMenu.kind === "connection" && (
             <>
+              {/* SQL Editor Submenu */}
+              <div
+                className="relative"
+                onMouseEnter={() => setActiveSubmenu("sql")}
+                onMouseLeave={() => setActiveSubmenu(null)}
+              >
+                <button
+                  type="button"
+                  className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                    <span>SQL Editor</span>
+                  </span>
+                  <ChevronRight className="w-3.5 h-3.5 text-[#858585]" />
+                </button>
+
+                {activeSubmenu === "sql" && (
+                  <div className="absolute left-full top-0 ml-0.5 w-56 py-1 rounded-md bg-[#252526] border border-[#454545] shadow-2xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = contextMenu.conn.id;
+                        setContextMenu(null);
+                        openSqlTab(id);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <span className="flex items-center gap-2">
+                        <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Open SQL script</span>
+                      </span>
+                      <span className="text-[10px] text-[#858585]">F3</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { id, name } = contextMenu.conn;
+                        setContextMenu(null);
+                        openSqlTab(
+                          id,
+                          "-- Last edited SQL script\nSELECT 1;",
+                          `Last Script (${name})`
+                        );
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <span className="flex items-center gap-2">
+                        <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Last edited SQL script</span>
+                      </span>
+                      <span className="text-[10px] text-[#858585]">⌘↵</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = contextMenu.conn.id;
+                        setContextMenu(null);
+                        openSqlTab(id);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>New SQL script</span>
+                      </span>
+                      <span className="text-[10px] text-[#858585]">⌃]</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { id, name } = contextMenu.conn;
+                        setContextMenu(null);
+                        openSqlTab(
+                          id,
+                          "-- SQL Console\nSELECT 1;",
+                          `Console (${name})`
+                        );
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Terminal className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Open SQL console</span>
+                      </span>
+                      <span className="text-[10px] text-[#858585]">⌃⌥↵</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="my-1 border-t border-[#3c3c3c]" />
+
               {connectedIds.includes(contextMenu.conn.id) ? (
                 <>
                   <button
@@ -1714,19 +2043,6 @@ export function LeftSidebar() {
               >
                 <Pencil className="w-3.5 h-3.5 text-sky-400" />
                 <span>Edit Connection</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const id = contextMenu.conn.id;
-                  setContextMenu(null);
-                  openSqlTab(id);
-                }}
-                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
-              >
-                <FileCode2 className="w-3.5 h-3.5 text-purple-400" />
-                <span>New SQL Script</span>
               </button>
 
               <div className="my-1 border-t border-[#3c3c3c]" />
@@ -1796,6 +2112,197 @@ export function LeftSidebar() {
               </button>
             </>
           )}
+
+          {contextMenu.kind === "database" && (() => {
+            const { conn, dbName, dbConnId } = contextMenu;
+            const isDbConnected =
+              connectedIds.includes(dbConnId) && Boolean(schemas[dbConnId]);
+            const dbKey = `${conn.id}:db:${dbName}`;
+            const ensureConnectedAndOpenSql = async (
+              initialSql = "",
+              title?: string
+            ) => {
+              setContextMenu(null);
+              if (!isDbConnected) {
+                const ok = await switchDatabase(conn.id, dbName);
+                if (!ok) return;
+                setExpanded((prev) => ({
+                  ...prev,
+                  [dbKey]: true,
+                  [`${dbConnId}:schemas`]: true,
+                  [`${dbConnId}:tables`]: true,
+                  [`${dbConnId}:schema:public`]: true,
+                }));
+              }
+              openSqlTab(dbConnId, initialSql, title);
+            };
+            return (
+              <>
+                {/* SQL Editor Submenu */}
+                <div
+                  className="relative"
+                  onMouseEnter={() => setActiveSubmenu("sql")}
+                  onMouseLeave={() => setActiveSubmenu(null)}
+                >
+                  <button
+                    type="button"
+                    className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                      <span>SQL Editor</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-[#858585]" />
+                  </button>
+
+                  {activeSubmenu === "sql" && (
+                    <div className="absolute left-full top-0 ml-0.5 w-56 py-1 rounded-md bg-[#252526] border border-[#454545] shadow-2xl">
+                      <button
+                        type="button"
+                        onClick={() => void ensureConnectedAndOpenSql()}
+                        className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                      >
+                        <span className="flex items-center gap-2">
+                          <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Open SQL script</span>
+                        </span>
+                        <span className="text-[10px] text-[#858585]">F3</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void ensureConnectedAndOpenSql(
+                            "-- Last edited SQL script\nSELECT 1;",
+                            `Last Script (${dbName})`
+                          )
+                        }
+                        className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                      >
+                        <span className="flex items-center gap-2">
+                          <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Last edited SQL script</span>
+                        </span>
+                        <span className="text-[10px] text-[#858585]">⌘↵</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void ensureConnectedAndOpenSql()}
+                        className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>New SQL script</span>
+                        </span>
+                        <span className="text-[10px] text-[#858585]">⌃]</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void ensureConnectedAndOpenSql(
+                            "-- SQL Console\nSELECT 1;",
+                            `Console (${dbName})`
+                          )
+                        }
+                        className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Terminal className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Open SQL console</span>
+                        </span>
+                        <span className="text-[10px] text-[#858585]">⌃⌥↵</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="my-1 border-t border-[#3c3c3c]" />
+
+                {isDbConnected ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        void disconnect(dbConnId);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <Unplug className="w-3.5 h-3.5 text-rose-400" />
+                      <span>Disconnect</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        void (async () => {
+                          await disconnect(dbConnId);
+                          const ok = await switchDatabase(conn.id, dbName);
+                          if (ok) {
+                            setExpanded((prev) => ({
+                              ...prev,
+                              [dbKey]: true,
+                              [`${dbConnId}:schemas`]: true,
+                              [`${dbConnId}:tables`]: true,
+                              [`${dbConnId}:schema:public`]: true,
+                            }));
+                          }
+                        })();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Reconnect</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        void refreshSchema(dbConnId);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-[#cccccc]" />
+                      <span>Refresh Schema</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        openDatabaseTab(dbConnId, "extensions");
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                    >
+                      <Database className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Database Properties</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContextMenu(null);
+                      void (async () => {
+                        const ok = await switchDatabase(conn.id, dbName);
+                        if (ok) {
+                          setExpanded((prev) => ({
+                            ...prev,
+                            [dbKey]: true,
+                            [`${dbConnId}:schemas`]: true,
+                            [`${dbConnId}:tables`]: true,
+                            [`${dbConnId}:schema:public`]: true,
+                          }));
+                        }
+                      })();
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+                  >
+                    <Plug className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Connect</span>
+                  </button>
+                )}
+              </>
+            );
+          })()}
 
           {contextMenu.kind === "extensions" && (
             <>
@@ -1940,6 +2447,516 @@ export function LeftSidebar() {
                   <span>View Event Triggers</span>
                 </span>
                 <span className="text-[10px] text-[#858585]">F4</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "publications" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openCreatePublicationModal(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Plus className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Create New Publication</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openDatabaseTab(id, "publications");
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Radio className="w-3.5 h-3.5 text-sky-400" />
+                  <span>View Publications</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  void refreshSchema(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 text-[#cccccc]" />
+                  <span>Refresh</span>
+                </span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "publication" && (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, pubName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    const ddl = await api.getPublicationDdl(conn.id, pubName);
+                    openSqlTab(conn.id, ddl, `${pubName}.sql`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to load publication DDL: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                  <span>View DDL</span>
+                </span>
+              </button>
+              <div className="my-1 border-t border-[#3c3c3c]" />
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, pubName } = contextMenu;
+                  setContextMenu(null);
+                  if (!window.confirm(`Drop publication "${pubName}"?`)) return;
+                  try {
+                    await api.dropPublication(conn.id, pubName, false);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(`Dropped publication "${pubName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to drop publication: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left text-rose-300"
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Drop Publication</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, pubName } = contextMenu;
+                  setContextMenu(null);
+                  if (!window.confirm(`Drop publication "${pubName}" CASCADE?`))
+                    return;
+                  try {
+                    await api.dropPublication(conn.id, pubName, true);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(`Dropped publication "${pubName}" (CASCADE)`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to drop publication: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left text-rose-300"
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Drop Publication (CASCADE)</span>
+                </span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "subscriptions" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openCreateSubscriptionModal(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Create New Subscription</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  openDatabaseTab(id, "subscriptions");
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Rss className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>View Subscriptions</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = contextMenu.conn.id;
+                  setContextMenu(null);
+                  void refreshSchema(id);
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 text-[#cccccc]" />
+                  <span>Refresh</span>
+                </span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "subscription" && (
+            <>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    const ddl = await api.getSubscriptionDdl(conn.id, subName);
+                    openSqlTab(conn.id, ddl, `${subName}.sql`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to load subscription DDL: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <FileCode2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>View DDL</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    await api.setSubscriptionEnabled(conn.id, subName, true);
+                    setStatusMessage(`Enabled subscription "${subName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to enable subscription: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Rss className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Enable Subscription</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    await api.setSubscriptionEnabled(conn.id, subName, false);
+                    setStatusMessage(`Disabled subscription "${subName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to disable subscription: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <span className="flex items-center gap-2">
+                  <Rss className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Disable Subscription</span>
+                </span>
+              </button>
+              <div className="my-1 border-t border-[#3c3c3c]" />
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  if (!window.confirm(`Drop subscription "${subName}"?`)) return;
+                  try {
+                    await api.dropSubscription(conn.id, subName, false);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(`Dropped subscription "${subName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to drop subscription: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left text-rose-300"
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Drop Subscription</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, subName } = contextMenu;
+                  setContextMenu(null);
+                  if (
+                    !window.confirm(`Drop subscription "${subName}" CASCADE?`)
+                  )
+                    return;
+                  try {
+                    await api.dropSubscription(conn.id, subName, true);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(
+                      `Dropped subscription "${subName}" (CASCADE)`
+                    );
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to drop subscription: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left text-rose-300"
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Drop Subscription (CASCADE)</span>
+                </span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "functions" && (
+            <button
+              type="button"
+              onClick={() => {
+                const { conn, schemaName } = contextMenu;
+                setContextMenu(null);
+                openCreateFunctionModal(conn.id, schemaName);
+              }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+            >
+              <span className="flex items-center gap-2">
+                <Plus className="w-3.5 h-3.5 text-amber-400" />
+                <span>Create New Function</span>
+              </span>
+            </button>
+          )}
+
+          {contextMenu.kind === "function" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const { conn, schemaName, fnName } = contextMenu;
+                  setContextMenu(null);
+                  openSqlTab(
+                    conn.id,
+                    `SELECT pg_get_functiondef(p.oid)\nFROM pg_proc p\nJOIN pg_namespace n ON n.oid = p.pronamespace\nWHERE n.nspname = '${(schemaName || "public").replace(/'/g, "''")}' AND p.proname = '${fnName.replace(/'/g, "''")}';`,
+                    `${fnName}.sql`
+                  );
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                <span>View Function DDL</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, schemaName, fnName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    await api.dropFunction(conn.id, fnName, schemaName, true);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(`Dropped function "${fnName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Drop function failed: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-red-900/60 text-red-300 text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Drop Function (CASCADE)</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "triggers" && (
+            <button
+              type="button"
+              onClick={() => {
+                const { conn, tableName, schemaName } = contextMenu;
+                setContextMenu(null);
+                openCreateTriggerModal(conn.id, tableName, schemaName);
+              }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+            >
+              <span className="flex items-center gap-2">
+                <Plus className="w-3.5 h-3.5 text-orange-400" />
+                <span>Create New Trigger</span>
+              </span>
+            </button>
+          )}
+
+          {contextMenu.kind === "trigger" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const { conn, tableName, triggerName } = contextMenu;
+                  setContextMenu(null);
+                  openTableTab(conn.id, tableName, undefined, {
+                    subTab: "properties",
+                    propSection: "triggers",
+                    highlightedTriggerName: triggerName,
+                  });
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <Zap className="w-3.5 h-3.5 text-orange-400" />
+                <span>View Trigger</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, tableName, triggerName, schemaName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    await api.dropTrigger(
+                      conn.id,
+                      tableName,
+                      triggerName,
+                      schemaName,
+                      false
+                    );
+                    await refreshSchema(conn.id);
+                    await loadTableMetadata(conn.id, tableName, true);
+                    setStatusMessage(`Dropped trigger "${triggerName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Drop trigger failed: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-red-900/60 text-red-300 text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Drop Trigger</span>
+              </button>
+            </>
+          )}
+
+          {contextMenu.kind === "views" && (
+            <button
+              type="button"
+              onClick={() => {
+                const { conn, schemaName } = contextMenu;
+                setContextMenu(null);
+                openCreateViewModal(conn.id, schemaName, null);
+              }}
+              className="w-full flex items-center justify-between px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+            >
+              <span className="flex items-center gap-2">
+                <Plus className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Create New View</span>
+              </span>
+            </button>
+          )}
+
+          {contextMenu.kind === "view" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const { conn, viewName } = contextMenu;
+                  setContextMenu(null);
+                  openTableTab(conn.id, viewName);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <Eye className="w-3.5 h-3.5 text-indigo-400" />
+                <span>View Data</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { conn, schemaName, viewName } = contextMenu;
+                  setContextMenu(null);
+                  openCreateViewModal(conn.id, schemaName, viewName);
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <Pencil className="w-3.5 h-3.5 text-amber-400" />
+                <span>Edit View</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, schemaName, viewName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    const def = await api.getViewDefinition(
+                      conn.id,
+                      viewName,
+                      schemaName
+                    );
+                    const qualified =
+                      conn.engine === "postgres" || conn.engine === "redshift"
+                        ? schemaName && !viewName.includes(".")
+                          ? `"${schemaName}"."${viewName}"`
+                          : `"${viewName}"`
+                        : viewName;
+                    openSqlTab(
+                      conn.id,
+                      `CREATE OR REPLACE VIEW ${qualified} AS\n${def};`,
+                      `${viewName}.sql`
+                    );
+                  } catch (err) {
+                    setStatusMessage(
+                      `Failed to load view DDL: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <FileCode2 className="w-3.5 h-3.5 text-sky-400" />
+                <span>Open DDL in SQL Editor</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { conn, schemaName, viewName } = contextMenu;
+                  setContextMenu(null);
+                  try {
+                    await api.dropView(conn.id, viewName, schemaName, true);
+                    await refreshSchema(conn.id);
+                    setStatusMessage(`Dropped view "${viewName}"`);
+                  } catch (err) {
+                    setStatusMessage(
+                      `Drop view failed: ${err instanceof Error ? err.message : String(err)}`
+                    );
+                  }
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-red-900/60 text-red-300 text-left"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Drop View</span>
               </button>
             </>
           )}

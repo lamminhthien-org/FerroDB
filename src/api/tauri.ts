@@ -3,8 +3,13 @@ import type {
   CellEdit,
   ConnectionConfig,
   CreateEventTriggerRequest,
+  CreateFunctionRequest,
+  CreatePublicationRequest,
   CreateRoleRequest,
+  CreateSubscriptionRequest,
   CreateTablespaceRequest,
+  CreateTriggerRequest,
+  CreateViewRequest,
   DistinctValueCount,
   DriverInfo,
   ExtensionInfo,
@@ -61,8 +66,11 @@ export const api = {
       tableName,
       columnName,
     }),
-  executeSql: (connectionId: string, sql: string) =>
-    invoke<QueryResult>("execute_sql", { connectionId, sql }),
+  executeSql: (connectionId: string, sql: string, schema?: string) =>
+    invoke<QueryResult>(
+      "execute_sql",
+      schema ? { connectionId, sql, schema } : { connectionId, sql }
+    ),
   applyTableEdits: (
     connectionId: string,
     tableName: string,
@@ -164,4 +172,94 @@ export const api = {
     invoke<string>("create_event_trigger", { connectionId, req }),
   dropEventTrigger: (connectionId: string, name: string) =>
     invoke<string>("drop_event_trigger", { connectionId, name }),
+
+  // Stored Functions & Table Triggers
+  createFunction: (connectionId: string, req: CreateFunctionRequest) =>
+    invoke<string>("create_function", { connectionId, req }),
+  dropFunction: (
+    connectionId: string,
+    name: string,
+    schema?: string | null,
+    cascade?: boolean
+  ) =>
+    invoke<string>("drop_function", {
+      connectionId,
+      schema: schema ?? null,
+      name,
+      cascade: cascade ?? false,
+    }),
+  createTrigger: (connectionId: string, req: CreateTriggerRequest) =>
+    invoke<string>("create_trigger", { connectionId, req }),
+  dropTrigger: (
+    connectionId: string,
+    tableName: string,
+    name: string,
+    schema?: string | null,
+    cascade?: boolean
+  ) =>
+    invoke<string>("drop_trigger", {
+      connectionId,
+      schema: schema ?? null,
+      tableName,
+      name,
+      cascade: cascade ?? false,
+    }),
+
+  // Views
+  createView: (connectionId: string, req: CreateViewRequest) =>
+    invoke<string>("create_view", { connectionId, req }),
+  getViewDefinition: (
+    connectionId: string,
+    name: string,
+    schema?: string | null
+  ) =>
+    invoke<string>("get_view_definition", {
+      connectionId,
+      schema: schema ?? null,
+      name,
+    }),
+  dropView: (
+    connectionId: string,
+    name: string,
+    schema?: string | null,
+    cascade?: boolean
+  ) =>
+    invoke<string>("drop_view", {
+      connectionId,
+      schema: schema ?? null,
+      name,
+      cascade: cascade ?? false,
+    }),
+
+  // PostgreSQL Publications & Subscriptions
+  createPublication: (connectionId: string, req: CreatePublicationRequest) =>
+    invoke<string>("create_publication", { connectionId, req }),
+  dropPublication: (connectionId: string, name: string, cascade?: boolean) =>
+    invoke<string>("drop_publication", {
+      connectionId,
+      name,
+      cascade: cascade ?? false,
+    }),
+  getPublicationDdl: (connectionId: string, name: string) =>
+    invoke<string>("get_publication_ddl", { connectionId, name }),
+  createSubscription: (connectionId: string, req: CreateSubscriptionRequest) =>
+    invoke<string>("create_subscription", { connectionId, req }),
+  dropSubscription: (connectionId: string, name: string, cascade?: boolean) =>
+    invoke<string>("drop_subscription", {
+      connectionId,
+      name,
+      cascade: cascade ?? false,
+    }),
+  setSubscriptionEnabled: (
+    connectionId: string,
+    name: string,
+    enabled: boolean
+  ) =>
+    invoke<string>("set_subscription_enabled", {
+      connectionId,
+      name,
+      enabled,
+    }),
+  getSubscriptionDdl: (connectionId: string, name: string) =>
+    invoke<string>("get_subscription_ddl", { connectionId, name }),
 };

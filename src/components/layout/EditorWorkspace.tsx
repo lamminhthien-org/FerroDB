@@ -11,7 +11,11 @@ import {
   Rows2,
   GripVertical,
 } from "lucide-react";
-import { useAppStore } from "../../store/useAppStore";
+import {
+  useAppStore,
+  getBaseConnectionId,
+  getScopedDatabaseName,
+} from "../../store/useAppStore";
 import { TableEditor } from "../editors/TableEditor";
 import { SqlEditorTab } from "../editors/SqlEditorTab";
 import { ExtensionsTab } from "../editors/ExtensionsTab";
@@ -155,6 +159,8 @@ function LeafPane({
   onTabPointerDown: (e: React.PointerEvent, tab: EditorTab) => void;
 }) {
   const {
+    connections,
+    schemas,
     setActiveTab,
     setActivePane,
     closeTab,
@@ -204,14 +210,35 @@ function LeafPane({
             const isDragTargetAfter =
               tabBarDragOverIdx === paneTabs.length &&
               idx === paneTabs.length - 1;
+            const baseId = getBaseConnectionId(tab.connectionId);
+            const tabConn = connections.find((c) => c.id === baseId);
+            const tabDb =
+              getScopedDatabaseName(tab.connectionId) ??
+              schemas[tab.connectionId]?.databaseName ??
+              schemas[baseId]?.databaseName ??
+              tabConn?.database;
+            const tabTooltip =
+              tab.type === "sql" && tabConn
+                ? `${tabConn.name}${
+                    tabConn.host
+                      ? ` (${tabConn.host}${
+                          tabConn.port ? `:${tabConn.port}` : ""
+                        })`
+                      : ""
+                  } • ${
+                    tab.activeSchema && tabDb
+                      ? `${tab.activeSchema}@${tabDb}`
+                      : tabDb ?? ""
+                  } — Drag tab to split or reorder`
+                : "Drag tab to split vertically, horizontally, or reorder";
             return (
               <div
                 key={tab.id}
                 data-drop-tab-index={idx}
                 onPointerDown={(e) => onTabPointerDown(e, tab)}
                 onClick={() => setActiveTab(tab.id, node.id)}
-                title="Drag tab to split vertically, horizontally, or reorder"
-                className={`group h-full flex items-center gap-1.5 px-2.5 border-r border-[#333333] cursor-grab active:cursor-grabbing text-xs shrink-0 max-w-[220px] select-none ${
+                title={tabTooltip}
+                className={`group h-full flex items-center gap-1.5 px-2.5 border-r border-[#333333] cursor-grab active:cursor-grabbing text-xs shrink-0 max-w-[280px] select-none ${
                   isDraggingThis ? "opacity-40" : ""
                 } ${isDragTargetBefore ? "border-l-2 border-l-[#007acc]" : ""} ${
                   isDragTargetAfter ? "border-r-2 border-r-[#007acc]" : ""
@@ -225,6 +252,11 @@ function LeafPane({
               >
                 <GripVertical className="w-3 h-3 text-[#666666] opacity-0 group-hover:opacity-100 -ml-1 shrink-0" />
                 <TabIcon type={tab.type} />
+                {tab.type === "sql" && tabConn && (
+                  <span className="text-[11px] text-[#858585] shrink-0 max-w-[110px] truncate">
+                    &lt;{tabConn.name}&gt;
+                  </span>
+                )}
                 <span className="truncate">{tab.title}</span>
                 {tab.dirty && (
                   <span

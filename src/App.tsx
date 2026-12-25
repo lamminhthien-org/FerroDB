@@ -16,6 +16,12 @@ import { InstallExtensionsModal } from "./components/modals/InstallExtensionsMod
 import { CreateRoleModal } from "./components/modals/CreateRoleModal";
 import { CreateTablespaceModal } from "./components/modals/CreateTablespaceModal";
 import { CreateEventTriggerModal } from "./components/modals/CreateEventTriggerModal";
+import { CreateFunctionModal } from "./components/modals/CreateFunctionModal";
+import { CreateTriggerModal } from "./components/modals/CreateTriggerModal";
+import { CreateViewModal } from "./components/modals/CreateViewModal";
+import { CreatePublicationModal } from "./components/modals/CreatePublicationModal";
+import { CreateSubscriptionModal } from "./components/modals/CreateSubscriptionModal";
+import { ConnectionErrorModal } from "./components/modals/ConnectionErrorModal";
 import { applyThemeToDocument } from "./themes/themeCatalog";
 
 export default function App() {
@@ -37,6 +43,26 @@ export default function App() {
   );
   const closeCreateEventTriggerModal = useAppStore(
     (s) => s.closeCreateEventTriggerModal
+  );
+  const createFunctionTarget = useAppStore((s) => s.createFunctionTarget);
+  const closeCreateFunctionModal = useAppStore(
+    (s) => s.closeCreateFunctionModal
+  );
+  const createTriggerTarget = useAppStore((s) => s.createTriggerTarget);
+  const closeCreateTriggerModal = useAppStore((s) => s.closeCreateTriggerModal);
+  const createViewTarget = useAppStore((s) => s.createViewTarget);
+  const closeCreateViewModal = useAppStore((s) => s.closeCreateViewModal);
+  const createPublicationConnectionId = useAppStore(
+    (s) => s.createPublicationConnectionId
+  );
+  const closeCreatePublicationModal = useAppStore(
+    (s) => s.closeCreatePublicationModal
+  );
+  const createSubscriptionConnectionId = useAppStore(
+    (s) => s.createSubscriptionConnectionId
+  );
+  const closeCreateSubscriptionModal = useAppStore(
+    (s) => s.closeCreateSubscriptionModal
   );
   const zoomLevel = useAppStore((s) => s.zoomLevel);
   const zoomIn = useAppStore((s) => s.zoomIn);
@@ -156,6 +182,42 @@ export default function App() {
           onClose={closeCreateEventTriggerModal}
         />
       )}
+      {createFunctionTarget && (
+        <CreateFunctionModal
+          connectionId={createFunctionTarget.connectionId}
+          defaultSchema={createFunctionTarget.schema}
+          onClose={closeCreateFunctionModal}
+        />
+      )}
+      {createTriggerTarget && (
+        <CreateTriggerModal
+          connectionId={createTriggerTarget.connectionId}
+          defaultTableName={createTriggerTarget.tableName}
+          defaultSchema={createTriggerTarget.schema}
+          onClose={closeCreateTriggerModal}
+        />
+      )}
+      {createViewTarget && (
+        <CreateViewModal
+          connectionId={createViewTarget.connectionId}
+          defaultSchema={createViewTarget.schema}
+          editingViewName={createViewTarget.editingViewName}
+          onClose={closeCreateViewModal}
+        />
+      )}
+      {createPublicationConnectionId && (
+        <CreatePublicationModal
+          connectionId={createPublicationConnectionId}
+          onClose={closeCreatePublicationModal}
+        />
+      )}
+      {createSubscriptionConnectionId && (
+        <CreateSubscriptionModal
+          connectionId={createSubscriptionConnectionId}
+          onClose={closeCreateSubscriptionModal}
+        />
+      )}
+      <ConnectionErrorModal />
     </div>
   );
 }

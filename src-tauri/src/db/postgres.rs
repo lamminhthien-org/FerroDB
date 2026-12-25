@@ -1,11 +1,12 @@
 use crate::db::{build_edit_statements, matches_query, quote_ident, DatabaseAdapter};
 use crate::models::{
-    CellEdit, ColumnInfo, ConnectionConfig, CreateEventTriggerRequest, CreateRoleRequest,
-    CreateTablespaceRequest, DataTypeInfo, DatabasePropertiesInfo, DbEngine, DbRoleInfo,
-    DbSettingInfo, DistinctValueCount, ExtensionInfo, ForeignKeyInfo, IndexInfo, KeyInfo,
-    QueryColumn, QueryResult, RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest,
-    SchemaMetadata, SchemaObjectGroup, SearchHit, SequenceInfo, TableMetadata, TriggerInfo,
-    UpdateRoleRequest,
+    CellEdit, ColumnInfo, ConnectionConfig, CreateEventTriggerRequest, CreateFunctionRequest,
+    CreatePublicationRequest, CreateRoleRequest, CreateSubscriptionRequest,
+    CreateTablespaceRequest, CreateTriggerRequest, CreateViewRequest,
+    DataTypeInfo, DatabasePropertiesInfo, DbEngine, DbRoleInfo, DbSettingInfo, DistinctValueCount,
+    ExtensionInfo, ForeignKeyInfo, IndexInfo, KeyInfo, QueryColumn, QueryResult, RoleDetailInfo,
+    RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, SchemaObjectGroup, SearchHit,
+    SequenceInfo, TableMetadata, TriggerInfo, UpdateRoleRequest,
 };
 use async_trait::async_trait;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgRow, PgSslMode};
@@ -582,22 +583,31 @@ impl DatabaseAdapter for PostgresAdapter {
     }
 
     async fn get_table_metadata(&self, table_name: &str) -> Result<TableMetadata, String> {
+        let (schema_name, bare_table) = match table_name.split_once('.') {
+            Some((s, t)) if !s.trim().is_empty() && !t.trim().is_empty() => (
+                s.trim().trim_matches('"'),
+                t.trim().trim_matches('"'),
+            ),
+            _ => ("public", table_name.trim().trim_matches('"')),
+        };
+
         let pk_rows = sqlx::query(
             "SELECT kcu.column_name, tc.constraint_name
              FROM information_schema.table_constraints tc
              JOIN information_schema.key_column_usage kcu
                ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-             WHERE tc.table_schema = 'public' AND tc.table_name = $1 AND tc.constraint_type = 'PRIMARY KEY'
+             WHERE tc.table_schema = $1 AND tc.table_name = $2 AND tc.constraint_type = 'PRIMARY KEY'
              ORDER BY kcu.ordinal_position",
         )
-        .bind(table_name)
+        .bind(schema_name)
+        .bind(bare_table)
         .fetch_all(&self.pool)
         .await
         .unwrap_or_default();
 
         let mut pk_set = HashSet::new();
         let mut pk_cols = Vec::new();
-        let mut pk_name = format!("pk_{}", table_name);
+        let mut pk_name = format!("pk_{}", bare_table);
         for r in pk_rows {
             if let Ok(c) = r.try_get::<String, _>("column_name") {
                 pk_set.insert(c.clone());
@@ -615,9 +625,10 @@ impl DatabaseAdapter for PostgresAdapter {
                ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
              JOIN information_schema.constraint_column_usage AS ccu
                ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' AND tc.table_name = $1",
+             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1 AND tc.table_name = $2",
         )
-        .bind(table_name)
+        .bind(schema_name)
+        .bind(bare_table)
         .fetch_all(&self.pool)
         .await
         .unwrap_or_default();
@@ -646,10 +657,11 @@ impl DatabaseAdapter for PostgresAdapter {
         let col_rows = sqlx::query(
             "SELECT column_name, ordinal_position, data_type, character_maximum_length, is_nullable, column_default
              FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = $1
+             WHERE table_schema = $1 AND table_name = $2
              ORDER BY ordinal_position",
         )
-        .bind(table_name)
+        .bind(schema_name)
+        .bind(bare_table)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| format!("Failed fetching columns: {}", e))?;
@@ -702,9 +714,10 @@ impl DatabaseAdapter for PostgresAdapter {
         // Indexes for this table
         let mut indexes = Vec::new();
         if let Ok(idx_rows) = sqlx::query(
-            "SELECT indexname, tablename, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = $1 ORDER BY indexname",
+            "SELECT indexname, tablename, indexdef FROM pg_indexes WHERE schemaname = $1 AND tablename = $2 ORDER BY indexname",
         )
-        .bind(table_name)
+        .bind(schema_name)
+        .bind(bare_table)
         .fetch_all(&self.pool)
         .await
         {
@@ -729,9 +742,10 @@ impl DatabaseAdapter for PostgresAdapter {
                ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
              JOIN information_schema.constraint_column_usage AS ccu
                ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = 'public' AND ccu.table_name = $1",
+             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1 AND ccu.table_name = $2",
         )
-        .bind(table_name)
+        .bind(schema_name)
+        .bind(bare_table)
         .fetch_all(&self.pool)
         .await
         .unwrap_or_default();
@@ -760,10 +774,11 @@ impl DatabaseAdapter for PostgresAdapter {
         if let Ok(trig_rows) = sqlx::query(
             "SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement
              FROM information_schema.triggers
-             WHERE trigger_schema = 'public' AND event_object_table = $1
+             WHERE trigger_schema = $1 AND event_object_table = $2
              ORDER BY trigger_name",
         )
-        .bind(table_name)
+        .bind(schema_name)
+        .bind(bare_table)
         .fetch_all(&self.pool)
         .await
         {
@@ -779,14 +794,15 @@ impl DatabaseAdapter for PostgresAdapter {
         }
 
         let ddl = format!(
-            "CREATE TABLE {} (\n{}\n);",
-            quote_ident(table_name, '"'),
+            "CREATE TABLE {}.{} (\n{}\n);",
+            quote_ident(schema_name, '"'),
+            quote_ident(bare_table, '"'),
             ddl_cols.join(",\n")
         );
 
         Ok(TableMetadata {
-            name: table_name.to_string(),
-            schema: Some("public".to_string()),
+            name: bare_table.to_string(),
+            schema: Some(schema_name.to_string()),
             table_type: "TABLE".to_string(),
             description: None,
             columns,
@@ -863,6 +879,14 @@ impl DatabaseAdapter for PostgresAdapter {
     }
 
     async fn execute_sql(&self, sql: &str) -> Result<QueryResult, String> {
+        self.execute_sql_in_schema(sql, None).await
+    }
+
+    async fn execute_sql_in_schema(
+        &self,
+        sql: &str,
+        schema: Option<&str>,
+    ) -> Result<QueryResult, String> {
         let trimmed = sql.trim();
         let start = Instant::now();
         let first_word = trimmed
@@ -876,9 +900,27 @@ impl DatabaseAdapter for PostgresAdapter {
             "SELECT" | "WITH" | "SHOW" | "EXPLAIN" | "VALUES" | "TABLE"
         ) || trimmed.to_uppercase().contains(" RETURNING ");
 
+        let mut conn = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|e| format!("Failed acquiring connection: {}", e))?;
+
+        if let Some(s) = schema.map(str::trim).filter(|s| !s.is_empty()) {
+            let set_path = if s == "public" {
+                "SET search_path TO \"public\"".to_string()
+            } else {
+                format!("SET search_path TO {}, \"public\"", quote_ident(s, '"'))
+            };
+            sqlx::query(&set_path)
+                .execute(&mut *conn)
+                .await
+                .map_err(|e| format!("Failed setting search_path to '{}': {}", s, e))?;
+        }
+
         if returns_rows {
             let raw_rows = sqlx::query(trimmed)
-                .fetch_all(&self.pool)
+                .fetch_all(&mut *conn)
                 .await
                 .map_err(|e| format!("SQL error: {}", e))?;
 
@@ -915,7 +957,7 @@ impl DatabaseAdapter for PostgresAdapter {
             })
         } else {
             let done = sqlx::query(trimmed)
-                .execute(&self.pool)
+                .execute(&mut *conn)
                 .await
                 .map_err(|e| format!("SQL error: {}", e))?;
 
@@ -1611,5 +1653,527 @@ impl DatabaseAdapter for PostgresAdapter {
             .await
             .map_err(|e| format!("Failed to drop event trigger '{}': {}", n, e))?;
         Ok(sql)
+    }
+
+    async fn create_function(&self, req: &CreateFunctionRequest) -> Result<String, String> {
+        let name = req.name.trim();
+        let return_type = req.return_type.trim();
+        let language = req.language.trim();
+        let body = req.body.trim();
+        if name.is_empty() || return_type.is_empty() || body.is_empty() {
+            return Err("Function name, return type, and body are required".to_string());
+        }
+        let lang = if language.is_empty() {
+            "plpgsql"
+        } else {
+            language
+        };
+        let qualified_name = match req.schema.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => format!("{}.{}", quote_ident(s, '"'), quote_ident(name, '"')),
+            None => quote_ident(name, '"'),
+        };
+        let create_kw = if req.replace {
+            "CREATE OR REPLACE FUNCTION"
+        } else {
+            "CREATE FUNCTION"
+        };
+        let sql = format!(
+            "{} {}({})\nRETURNS {}\nLANGUAGE {}\nAS $function$\n{}\n$function$;",
+            create_kw,
+            qualified_name,
+            req.parameters.trim(),
+            return_type,
+            lang,
+            body
+        );
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to create function '{}': {}", name, e))?;
+        Ok(sql)
+    }
+
+    async fn drop_function(
+        &self,
+        schema: Option<&str>,
+        name: &str,
+        cascade: bool,
+    ) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("Function name cannot be empty".to_string());
+        }
+        let qualified = match schema.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => {
+                if n.contains('(') {
+                    format!("{}.{}", quote_ident(s, '"'), n)
+                } else {
+                    format!("{}.{}", quote_ident(s, '"'), quote_ident(n, '"'))
+                }
+            }
+            None => {
+                if n.contains('(') {
+                    n.to_string()
+                } else {
+                    quote_ident(n, '"')
+                }
+            }
+        };
+        let sql = if cascade {
+            format!("DROP FUNCTION IF EXISTS {} CASCADE", qualified)
+        } else {
+            format!("DROP FUNCTION IF EXISTS {}", qualified)
+        };
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to drop function '{}': {}", n, e))?;
+        Ok(sql)
+    }
+
+    async fn create_trigger(&self, req: &CreateTriggerRequest) -> Result<String, String> {
+        let name = req.name.trim();
+        let table = req.table_name.trim();
+        let timing = req.timing.trim();
+        let func = req.function_name.as_deref().map(str::trim).unwrap_or("");
+        if name.is_empty() || table.is_empty() || timing.is_empty() || req.events.is_empty() || func.is_empty() {
+            return Err("Trigger name, table, timing, events, and function name are required".to_string());
+        }
+        let events_sql = req
+            .events
+            .iter()
+            .map(|e| e.trim().to_uppercase())
+            .filter(|e| !e.is_empty())
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let qualified_table = if table.contains('.') {
+            table
+                .split('.')
+                .map(|part| quote_ident(part.trim(), '"'))
+                .collect::<Vec<_>>()
+                .join(".")
+        } else if let Some(s) = req.schema.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            format!("{}.{}", quote_ident(s, '"'), quote_ident(table, '"'))
+        } else {
+            quote_ident(table, '"')
+        };
+        let for_each = if req.for_each.trim().eq_ignore_ascii_case("STATEMENT") {
+            "STATEMENT"
+        } else {
+            "ROW"
+        };
+        let when_sql = match req
+            .when_condition
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(cond) => format!("\nWHEN ({})", cond),
+            None => String::new(),
+        };
+        let func_call = if func.ends_with("()") {
+            func.to_string()
+        } else {
+            format!("{}()", func)
+        };
+        let sql = format!(
+            "CREATE TRIGGER {}\n{} {} ON {}\nFOR EACH {}{}\nEXECUTE FUNCTION {};",
+            quote_ident(name, '"'),
+            timing.to_uppercase(),
+            events_sql,
+            qualified_table,
+            for_each,
+            when_sql,
+            func_call
+        );
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to create trigger '{}': {}", name, e))?;
+        Ok(sql)
+    }
+
+    async fn drop_trigger(
+        &self,
+        schema: Option<&str>,
+        table_name: &str,
+        name: &str,
+        cascade: bool,
+    ) -> Result<String, String> {
+        let n = name.trim();
+        let tbl = table_name.trim();
+        if n.is_empty() || tbl.is_empty() {
+            return Err("Trigger name and table name are required".to_string());
+        }
+        let qualified_table = if tbl.contains('.') {
+            tbl.split('.')
+                .map(|part| quote_ident(part.trim(), '"'))
+                .collect::<Vec<_>>()
+                .join(".")
+        } else if let Some(s) = schema.map(str::trim).filter(|s| !s.is_empty()) {
+            format!("{}.{}", quote_ident(s, '"'), quote_ident(tbl, '"'))
+        } else {
+            quote_ident(tbl, '"')
+        };
+        let sql = if cascade {
+            format!(
+                "DROP TRIGGER IF EXISTS {} ON {} CASCADE",
+                quote_ident(n, '"'),
+                qualified_table
+            )
+        } else {
+            format!(
+                "DROP TRIGGER IF EXISTS {} ON {}",
+                quote_ident(n, '"'),
+                qualified_table
+            )
+        };
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to drop trigger '{}': {}", n, e))?;
+        Ok(sql)
+    }
+
+    async fn create_view(&self, req: &CreateViewRequest) -> Result<String, String> {
+        let name = req.name.trim();
+        let query = req.query.trim().trim_end_matches(';');
+        if name.is_empty() || query.is_empty() {
+            return Err("View name and SELECT query are required".to_string());
+        }
+        let qualified = if name.contains('.') {
+            name.split('.')
+                .map(|part| quote_ident(part.trim(), '"'))
+                .collect::<Vec<_>>()
+                .join(".")
+        } else if let Some(s) = req.schema.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            format!("{}.{}", quote_ident(s, '"'), quote_ident(name, '"'))
+        } else {
+            quote_ident(name, '"')
+        };
+        let kw = if req.replace {
+            "CREATE OR REPLACE VIEW"
+        } else {
+            "CREATE VIEW"
+        };
+        let sql = format!("{} {} AS\n{};", kw, qualified, query);
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to save view '{}': {}", name, e))?;
+        Ok(sql)
+    }
+
+    async fn get_view_definition(
+        &self,
+        schema: Option<&str>,
+        name: &str,
+    ) -> Result<String, String> {
+        let (sch, view_name) = if let Some((s, v)) = name.split_once('.') {
+            (s.trim(), v.trim())
+        } else {
+            (schema.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("public"), name.trim())
+        };
+        let row: Option<(String,)> = sqlx::query_as(
+            "SELECT pg_get_viewdef(c.oid, true)
+             FROM pg_class c
+             JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'v'",
+        )
+        .bind(sch)
+        .bind(view_name)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to load view definition: {}", e))?;
+        row.map(|(def,)| def.trim().trim_end_matches(';').to_string())
+            .ok_or_else(|| format!("View '{}.{}' not found", sch, view_name))
+    }
+
+    async fn drop_view(
+        &self,
+        schema: Option<&str>,
+        name: &str,
+        cascade: bool,
+    ) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("View name cannot be empty".to_string());
+        }
+        let qualified = if n.contains('.') {
+            n.split('.')
+                .map(|part| quote_ident(part.trim(), '"'))
+                .collect::<Vec<_>>()
+                .join(".")
+        } else if let Some(s) = schema.map(str::trim).filter(|s| !s.is_empty()) {
+            format!("{}.{}", quote_ident(s, '"'), quote_ident(n, '"'))
+        } else {
+            quote_ident(n, '"')
+        };
+        let sql = if cascade {
+            format!("DROP VIEW IF EXISTS {} CASCADE", qualified)
+        } else {
+            format!("DROP VIEW IF EXISTS {}", qualified)
+        };
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to drop view '{}': {}", n, e))?;
+        Ok(sql)
+    }
+
+    async fn create_publication(&self, req: &CreatePublicationRequest) -> Result<String, String> {
+        let name = req.name.trim();
+        if name.is_empty() {
+            return Err("Publication name cannot be empty".to_string());
+        }
+        let mut sql = format!("CREATE PUBLICATION {}", quote_ident(name, '"'));
+        if req.all_tables {
+            sql.push_str(" FOR ALL TABLES");
+        } else if let Some(tables) = &req.tables {
+            let cleaned: Vec<String> = tables
+                .iter()
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+                .map(|t| {
+                    t.split('.')
+                        .map(|part| quote_ident(part.trim(), '"'))
+                        .collect::<Vec<_>>()
+                        .join(".")
+                })
+                .collect();
+            if !cleaned.is_empty() {
+                sql.push_str(&format!(" FOR TABLE {}", cleaned.join(", ")));
+            }
+        }
+
+        let mut ops = Vec::new();
+        if req.publish_insert {
+            ops.push("insert");
+        }
+        if req.publish_update {
+            ops.push("update");
+        }
+        if req.publish_delete {
+            ops.push("delete");
+        }
+        if req.publish_truncate {
+            ops.push("truncate");
+        }
+        sql.push_str(&format!(" WITH (publish = '{}')", ops.join(", ")));
+
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to create publication '{}': {}", name, e))?;
+        Ok(sql)
+    }
+
+    async fn drop_publication(&self, name: &str, cascade: bool) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("Publication name cannot be empty".to_string());
+        }
+        let sql = if cascade {
+            format!("DROP PUBLICATION IF EXISTS {} CASCADE", quote_ident(n, '"'))
+        } else {
+            format!("DROP PUBLICATION IF EXISTS {}", quote_ident(n, '"'))
+        };
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to drop publication '{}': {}", n, e))?;
+        Ok(sql)
+    }
+
+    async fn get_publication_ddl(&self, name: &str) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("Publication name cannot be empty".to_string());
+        }
+        let row: Option<(bool, bool, bool, bool, bool)> = sqlx::query_as(
+            "SELECT puballtables, pubinsert, pubupdate, pubdelete, pubtruncate
+             FROM pg_publication
+             WHERE pubname = $1",
+        )
+        .bind(n)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to load publication '{}': {}", n, e))?;
+
+        let (all_tables, ins, upd, del, trunc) =
+            row.ok_or_else(|| format!("Publication '{}' not found", n))?;
+
+        let mut ddl = format!("CREATE PUBLICATION {}", quote_ident(n, '"'));
+        if all_tables {
+            ddl.push_str("\n  FOR ALL TABLES");
+        } else {
+            let tbl_rows: Vec<(String, String)> = sqlx::query_as(
+                "SELECT schemaname, tablename
+                 FROM pg_publication_tables
+                 WHERE pubname = $1
+                 ORDER BY schemaname, tablename",
+            )
+            .bind(n)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap_or_default();
+            if !tbl_rows.is_empty() {
+                let list = tbl_rows
+                    .iter()
+                    .map(|(s, t)| format!("{}.{}", quote_ident(s, '"'), quote_ident(t, '"')))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ddl.push_str(&format!("\n  FOR TABLE {}", list));
+            }
+        }
+
+        let mut ops = Vec::new();
+        if ins {
+            ops.push("insert");
+        }
+        if upd {
+            ops.push("update");
+        }
+        if del {
+            ops.push("delete");
+        }
+        if trunc {
+            ops.push("truncate");
+        }
+        ddl.push_str(&format!("\n  WITH (publish = '{}');", ops.join(", ")));
+        Ok(ddl)
+    }
+
+    async fn create_subscription(&self, req: &CreateSubscriptionRequest) -> Result<String, String> {
+        let name = req.name.trim();
+        let conn_info = req.connection_info.trim();
+        if name.is_empty() {
+            return Err("Subscription name cannot be empty".to_string());
+        }
+        if conn_info.is_empty() {
+            return Err("Connection string cannot be empty".to_string());
+        }
+        let pubs: Vec<String> = req
+            .publications
+            .iter()
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .map(|p| quote_ident(p, '"'))
+            .collect();
+        if pubs.is_empty() {
+            return Err("At least one publication name is required".to_string());
+        }
+
+        let escaped_conn = conn_info.replace('\'', "''");
+        let mut sql = format!(
+            "CREATE SUBSCRIPTION {} CONNECTION '{}' PUBLICATION {}",
+            quote_ident(name, '"'),
+            escaped_conn,
+            pubs.join(", ")
+        );
+
+        let mut with_opts = Vec::new();
+        if let Some(enabled) = req.enabled {
+            with_opts.push(format!("enabled = {}", if enabled { "true" } else { "false" }));
+        }
+        if let Some(copy_data) = req.copy_data {
+            with_opts.push(format!(
+                "copy_data = {}",
+                if copy_data { "true" } else { "false" }
+            ));
+        }
+        if let Some(create_slot) = req.create_slot {
+            with_opts.push(format!(
+                "create_slot = {}",
+                if create_slot { "true" } else { "false" }
+            ));
+        }
+        if let Some(slot_name) = req.slot_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            with_opts.push(format!("slot_name = '{}'", slot_name.replace('\'', "''")));
+        }
+        if !with_opts.is_empty() {
+            sql.push_str(&format!(" WITH ({})", with_opts.join(", ")));
+        }
+
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to create subscription '{}': {}", name, e))?;
+        Ok(sql)
+    }
+
+    async fn drop_subscription(&self, name: &str, cascade: bool) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("Subscription name cannot be empty".to_string());
+        }
+        let sql = if cascade {
+            format!("DROP SUBSCRIPTION IF EXISTS {} CASCADE", quote_ident(n, '"'))
+        } else {
+            format!("DROP SUBSCRIPTION IF EXISTS {}", quote_ident(n, '"'))
+        };
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to drop subscription '{}': {}", n, e))?;
+        Ok(sql)
+    }
+
+    async fn set_subscription_enabled(
+        &self,
+        name: &str,
+        enabled: bool,
+    ) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("Subscription name cannot be empty".to_string());
+        }
+        let action = if enabled { "ENABLE" } else { "DISABLE" };
+        let sql = format!("ALTER SUBSCRIPTION {} {}", quote_ident(n, '"'), action);
+        sqlx::query(&sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to {} subscription '{}': {}", action.to_lowercase(), n, e))?;
+        Ok(sql)
+    }
+
+    async fn get_subscription_ddl(&self, name: &str) -> Result<String, String> {
+        let n = name.trim();
+        if n.is_empty() {
+            return Err("Subscription name cannot be empty".to_string());
+        }
+        let row: Option<(bool, String, Option<String>, Vec<String>)> = sqlx::query_as(
+            "SELECT subenabled, subconninfo, subslotname, subpublications
+             FROM pg_subscription
+             WHERE subname = $1",
+        )
+        .bind(n)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to load subscription '{}': {}", n, e))?;
+
+        let (enabled, conn_info, slot_name, publications) =
+            row.ok_or_else(|| format!("Subscription '{}' not found", n))?;
+
+        let pubs = publications
+            .iter()
+            .map(|p| quote_ident(p, '"'))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut with_opts = vec![format!(
+            "enabled = {}",
+            if enabled { "true" } else { "false" }
+        )];
+        if let Some(slot) = slot_name.filter(|s| !s.is_empty()) {
+            with_opts.push(format!("slot_name = '{}'", slot.replace('\'', "''")));
+        }
+
+        Ok(format!(
+            "CREATE SUBSCRIPTION {}\n  CONNECTION '{}'\n  PUBLICATION {}\n  WITH ({});",
+            quote_ident(n, '"'),
+            conn_info.replace('\'', "''"),
+            pubs,
+            with_opts.join(", ")
+        ))
     }
 }

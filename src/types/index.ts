@@ -221,6 +221,35 @@ export interface CreateEventTriggerRequest {
   tags?: string[] | null;
 }
 
+export interface CreateFunctionRequest {
+  schema?: string | null;
+  name: string;
+  parameters: string;
+  returnType: string;
+  language: string;
+  body: string;
+  replace: boolean;
+}
+
+export interface CreateTriggerRequest {
+  schema?: string | null;
+  tableName: string;
+  name: string;
+  timing: string;
+  events: string[];
+  forEach: string;
+  functionName?: string | null;
+  body?: string | null;
+  whenCondition?: string | null;
+}
+
+export interface CreateViewRequest {
+  schema?: string | null;
+  name: string;
+  query: string;
+  replace: boolean;
+}
+
 export interface SchemaMetadata {
   connectionId: string;
   engine: DbEngine;
@@ -357,6 +386,7 @@ export interface EditorTab {
   type: "table" | "sql" | "extensions" | "database" | "role";
   title: string;
   connectionId: string;
+  activeSchema?: string;
   tableName?: string;
   roleName?: string;
   sqlContent?: string;
@@ -367,4 +397,24 @@ export interface EditorTab {
   highlightedIndexName?: string;
   highlightedTriggerName?: string;
   navNonce?: number;
+}
+
+export interface CreatePublicationRequest {
+  name: string;
+  allTables: boolean;
+  tables?: string[] | null;
+  publishInsert: boolean;
+  publishUpdate: boolean;
+  publishDelete: boolean;
+  publishTruncate: boolean;
+}
+
+export interface CreateSubscriptionRequest {
+  name: string;
+  connectionInfo: string;
+  publications: string[];
+  enabled?: boolean | null;
+  copyData?: boolean | null;
+  createSlot?: boolean | null;
+  slotName?: string | null;
 }

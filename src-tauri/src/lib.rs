@@ -128,6 +128,20 @@ pub fn run() {
             commands::drop_tablespace,
             commands::create_event_trigger,
             commands::drop_event_trigger,
+            commands::create_function,
+            commands::drop_function,
+            commands::create_trigger,
+            commands::drop_trigger,
+            commands::create_view,
+            commands::get_view_definition,
+            commands::drop_view,
+            commands::create_publication,
+            commands::drop_publication,
+            commands::get_publication_ddl,
+            commands::create_subscription,
+            commands::drop_subscription,
+            commands::set_subscription_enabled,
+            commands::get_subscription_ddl,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

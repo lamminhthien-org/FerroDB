@@ -27,6 +27,7 @@ import {
   Database,
 } from "lucide-react";
 import { api } from "../../api/tauri";
+import { RolePermissionConfirmModal } from "../modals/RolePermissionConfirmModal";
 import {
   useAppStore,
   getBaseConnectionId,
@@ -159,6 +160,9 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
   const [permLoading, setPermLoading] = useState(false);
   const [permSaving, setPermSaving] = useState(false);
   const [permError, setPermError] = useState<string | null>(null);
+  const [pendingPermRequest, setPendingPermRequest] =
+    useState<RolePermissionUpdateRequest | null>(null);
+  const [permModalError, setPermModalError] = useState<string | null>(null);
 
   const loadRole = useCallback(async () => {
     setLoading(true);
@@ -430,46 +434,55 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
     );
   };
 
-  const handleApplyPermissions = async () => {
+  const handleApplyPermissions = () => {
     if (!selectedObj) return;
+    setPermError(null);
+    setPermModalError(null);
+
+    const origMap = new Map(initialPermissions.map((p) => [p.privilege, p]));
+    const grants: { privilege: string; withGrant: boolean }[] = [];
+    const revokes: string[] = [];
+
+    for (const p of permissions) {
+      const orig = origMap.get(p.privilege);
+      if (p.granted) {
+        if (!orig || !orig.granted || orig.withGrant !== p.withGrant) {
+          grants.push({ privilege: p.privilege, withGrant: p.withGrant });
+        }
+      } else if (orig && orig.granted) {
+        revokes.push(p.privilege);
+      }
+    }
+
+    if (grants.length === 0 && revokes.length === 0) {
+      setStatusMessage("No permission changes to apply");
+      return;
+    }
+
+    setPendingPermRequest({
+      roleName,
+      schema: selectedObj.schema,
+      objectName: selectedObj.objectName,
+      objectType: selectedObj.objectType,
+      grants,
+      revokes,
+    });
+  };
+
+  const handleConfirmApplyPermissions = async () => {
+    if (!pendingPermRequest || !selectedObj) return;
     setPermSaving(true);
+    setPermModalError(null);
     setPermError(null);
     try {
-      const origMap = new Map(initialPermissions.map((p) => [p.privilege, p]));
-      const grants: { privilege: string; withGrant: boolean }[] = [];
-      const revokes: string[] = [];
-
-      for (const p of permissions) {
-        const orig = origMap.get(p.privilege);
-        if (p.granted) {
-          if (!orig || !orig.granted || orig.withGrant !== p.withGrant) {
-            grants.push({ privilege: p.privilege, withGrant: p.withGrant });
-          }
-        } else if (orig && orig.granted) {
-          revokes.push(p.privilege);
-        }
-      }
-
-      if (grants.length === 0 && revokes.length === 0) {
-        setStatusMessage("No permission changes to apply");
-        setPermSaving(false);
-        return;
-      }
-
-      await api.updateRolePermissions(permConnectionId, {
-        roleName,
-        schema: selectedObj.schema,
-        objectName: selectedObj.objectName,
-        objectType: selectedObj.objectType,
-        grants,
-        revokes,
-      });
+      await api.updateRolePermissions(permConnectionId, pendingPermRequest);
       setStatusMessage(
         `Updated permissions for "${roleName}" on ${selectedObj.schema}.${selectedObj.objectName}`
       );
+      setPendingPermRequest(null);
       await handleSelectPermObject(selectedObj);
     } catch (err) {
-      setPermError(err instanceof Error ? err.message : String(err));
+      setPermModalError(err instanceof Error ? err.message : String(err));
     } finally {
       setPermSaving(false);
     }
@@ -1221,7 +1234,7 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
                         <button
                           type="button"
                           disabled={!selectedObj || permLoading || permSaving}
-                          onClick={() => void handleApplyPermissions()}
+                          onClick={handleApplyPermissions}
                           className="ml-auto flex items-center gap-1 px-3 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-medium"
                         >
                           {permSaving && (
@@ -1274,6 +1287,19 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
           </div>
         </>
       )}
+
+      <RolePermissionConfirmModal
+        request={pendingPermRequest}
+        executing={permSaving}
+        error={permModalError}
+        onCancel={() => {
+          if (!permSaving) {
+            setPendingPermRequest(null);
+            setPermModalError(null);
+          }
+        }}
+        onConfirm={() => void handleConfirmApplyPermissions()}
+      />
     </div>
   );
 }

@@ -3,10 +3,12 @@ pub mod postgres;
 pub mod sqlite;
 
 use crate::models::{
-    CellEdit, ConnectionConfig, CreateEventTriggerRequest, CreateRoleRequest,
-    CreateTablespaceRequest, DbEngine, DistinctValueCount, ExtensionInfo, QueryHistoryEntry,
-    QueryResult, RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata,
-    SearchHit, TableMetadata, TransactionMode, UpdateRoleRequest,
+    CellEdit, ConnectionConfig, CreateEventTriggerRequest, CreateFunctionRequest,
+    CreatePublicationRequest, CreateRoleRequest, CreateSubscriptionRequest,
+    CreateTablespaceRequest, CreateTriggerRequest, CreateViewRequest, DbEngine,
+    DistinctValueCount, ExtensionInfo, QueryHistoryEntry, QueryResult, RoleDetailInfo,
+    RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, SearchHit, TableMetadata,
+    TransactionMode, UpdateRoleRequest,
 };
 use crate::storage;
 use async_trait::async_trait;
@@ -35,6 +37,13 @@ pub trait DatabaseAdapter: Send + Sync {
         column_name: &str,
     ) -> Result<Vec<DistinctValueCount>, String>;
     async fn execute_sql(&self, sql: &str) -> Result<QueryResult, String>;
+    async fn execute_sql_in_schema(
+        &self,
+        sql: &str,
+        _schema: Option<&str>,
+    ) -> Result<QueryResult, String> {
+        self.execute_sql(sql).await
+    }
     async fn apply_table_edits(
         &self,
         table_name: &str,
@@ -109,6 +118,81 @@ pub trait DatabaseAdapter: Send + Sync {
     }
     async fn drop_event_trigger(&self, _name: &str) -> Result<String, String> {
         Err("Event trigger management is only supported on PostgreSQL/Redshift connections".to_string())
+    }
+
+    // Stored Functions & Table Triggers
+    async fn create_function(&self, _req: &CreateFunctionRequest) -> Result<String, String> {
+        Err("Stored function creation is not supported on this database engine".to_string())
+    }
+    async fn drop_function(
+        &self,
+        _schema: Option<&str>,
+        _name: &str,
+        _cascade: bool,
+    ) -> Result<String, String> {
+        Err("Stored function deletion is not supported on this database engine".to_string())
+    }
+    async fn create_trigger(&self, _req: &CreateTriggerRequest) -> Result<String, String> {
+        Err("Trigger creation is not supported on this database engine".to_string())
+    }
+    async fn drop_trigger(
+        &self,
+        _schema: Option<&str>,
+        _table_name: &str,
+        _name: &str,
+        _cascade: bool,
+    ) -> Result<String, String> {
+        Err("Trigger deletion is not supported on this database engine".to_string())
+    }
+
+    // Views
+    async fn create_view(&self, _req: &CreateViewRequest) -> Result<String, String> {
+        Err("View creation is not supported on this database engine".to_string())
+    }
+    async fn get_view_definition(
+        &self,
+        _schema: Option<&str>,
+        _name: &str,
+    ) -> Result<String, String> {
+        Err("View definition lookup is not supported on this database engine".to_string())
+    }
+    async fn drop_view(
+        &self,
+        _schema: Option<&str>,
+        _name: &str,
+        _cascade: bool,
+    ) -> Result<String, String> {
+        Err("View deletion is not supported on this database engine".to_string())
+    }
+
+    // Publications & Subscriptions (PostgreSQL logical replication)
+    async fn create_publication(&self, _req: &CreatePublicationRequest) -> Result<String, String> {
+        Err("Publications are only supported on PostgreSQL".to_string())
+    }
+    async fn drop_publication(&self, _name: &str, _cascade: bool) -> Result<String, String> {
+        Err("Publications are only supported on PostgreSQL".to_string())
+    }
+    async fn get_publication_ddl(&self, _name: &str) -> Result<String, String> {
+        Err("Publications are only supported on PostgreSQL".to_string())
+    }
+    async fn create_subscription(
+        &self,
+        _req: &CreateSubscriptionRequest,
+    ) -> Result<String, String> {
+        Err("Subscriptions are only supported on PostgreSQL".to_string())
+    }
+    async fn drop_subscription(&self, _name: &str, _cascade: bool) -> Result<String, String> {
+        Err("Subscriptions are only supported on PostgreSQL".to_string())
+    }
+    async fn set_subscription_enabled(
+        &self,
+        _name: &str,
+        _enabled: bool,
+    ) -> Result<String, String> {
+        Err("Subscriptions are only supported on PostgreSQL".to_string())
+    }
+    async fn get_subscription_ddl(&self, _name: &str) -> Result<String, String> {
+        Err("Subscriptions are only supported on PostgreSQL".to_string())
     }
 }
 

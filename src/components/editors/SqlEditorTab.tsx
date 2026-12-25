@@ -21,11 +21,26 @@ import {
   GripVertical,
   Grid,
   TableProperties,
+  Database,
+  Layers,
+  ChevronDown,
+  Server,
+  RefreshCw,
 } from "lucide-react";
 import { api } from "../../api/tauri";
-import type { EditorTab, QueryResult, SchemaMetadata } from "../../types";
+import type {
+  EditorTab,
+  QueryResult,
+  SchemaMetadata,
+  TableMetadata,
+} from "../../types";
 import { useAppStore } from "../../store/useAppStore";
 import { resolveTheme } from "../../themes/themeCatalog";
+import { ChooseDatabaseSchemaModal } from "../modals/ChooseDatabaseSchemaModal";
+import {
+  buildSqlCompletions,
+  resolveActiveSchemaName,
+} from "../../utils/sqlAutocomplete";
 
 type ResultDock = "bottom" | "right" | "top" | "left";
 const RESULT_DRAG_MIME = "application/x-ferrodb-sql-result";
@@ -34,67 +49,15 @@ interface SqlEditorTabProps {
   tab: EditorTab;
 }
 
-const SQL_KEYWORDS = [
-  "SELECT",
-  "FROM",
-  "WHERE",
-  "INSERT",
-  "INTO",
-  "VALUES",
-  "UPDATE",
-  "SET",
-  "DELETE",
-  "CREATE",
-  "TABLE",
-  "ALTER",
-  "DROP",
-  "INDEX",
-  "VIEW",
-  "JOIN",
-  "INNER JOIN",
-  "LEFT JOIN",
-  "RIGHT JOIN",
-  "FULL OUTER JOIN",
-  "CROSS JOIN",
-  "ON",
-  "AS",
-  "AND",
-  "OR",
-  "NOT",
-  "IN",
-  "IS NULL",
-  "IS NOT NULL",
-  "LIKE",
-  "ILIKE",
-  "BETWEEN",
-  "GROUP BY",
-  "ORDER BY",
-  "HAVING",
-  "LIMIT",
-  "OFFSET",
-  "DISTINCT",
-  "UNION",
-  "UNION ALL",
-  "CASE",
-  "WHEN",
-  "THEN",
-  "ELSE",
-  "END",
-  "COUNT",
-  "SUM",
-  "AVG",
-  "MIN",
-  "MAX",
-  "COALESCE",
-  "CAST",
-  "EXISTS",
-  "WITH",
-  "EXPLAIN",
-  "ANALYZE",
-  "BEGIN",
-  "COMMIT",
-  "ROLLBACK",
-];
+function getBaseConnId(connectionId: string): string {
+  const idx = connectionId.indexOf("::");
+  return idx === -1 ? connectionId : connectionId.slice(0, idx);
+}
+
+function getScopedDb(connectionId: string): string | null {
+  const idx = connectionId.indexOf("::");
+  return idx === -1 ? null : connectionId.slice(idx + 2) || null;
+}
 
 function formatSql(input: string): string {
   if (!input.trim()) return input;
@@ -148,6 +111,14 @@ function downloadBlob(content: string, filename: string, mimeType: string) {
 export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const themeId = useAppStore((s) => s.themeId);
   const customThemes = useAppStore((s) => s.customThemes);
+  const connections = useAppStore((s) => s.connections) ?? [];
+  const connectedIds = useAppStore((s) => s.connectedIds) ?? [];
+  const schemasMap = useAppStore((s) => s.schemas) ?? {};
+  const tableMetadataCache = useAppStore((s) => s.tableMetadataCache) ?? {};
+  const connect = useAppStore((s) => s.connect);
+  const setSqlTabContext = useAppStore((s) => s.setSqlTabContext);
+  const refreshSchema = useAppStore((s) => s.refreshSchema);
+
   const monacoTheme = resolveTheme(themeId, customThemes).isLight
     ? "vs"
     : "vs-dark";
@@ -167,15 +138,89 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const [resultViewMode, setResultViewMode] = useState<"grid" | "record">("grid");
   const [selectedRows, setSelectedRows] = useState<Set<number>>(new Set());
   const [selectionAnchorRow, setSelectionAnchorRow] = useState<number | null>(null);
+  const [connMenuOpen, setConnMenuOpen] = useState(false);
+  const [chooseDbModalOpen, setChooseDbModalOpen] = useState(false);
+  const [isSwitchingContext, setIsSwitchingContext] = useState(false);
+  const [localSchemaMeta, setLocalSchemaMeta] = useState<SchemaMetadata | null>(
+    null
+  );
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const connMenuRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<MonacoEditor | null>(null);
   const monacoRef = useRef<MonacoInstance | null>(null);
   const completionDisposableRef = useRef<{ dispose: () => void } | null>(null);
   const schemaRef = useRef<SchemaMetadata | null>(null);
+  const activeSchemaRef = useRef<string | undefined>(tab.activeSchema);
+  const connectionIdRef = useRef<string>(tab.connectionId);
+  const tableMetaLocalCacheRef = useRef<Map<string, TableMetadata>>(new Map());
+  const tableMetaInFlightRef = useRef<Map<string, Promise<TableMetadata | null>>>(
+    new Map()
+  );
   const isDraggingRef = useRef(false);
 
-  // Fetch schema metadata for schema-aware autocomplete
+  const baseConnId = getBaseConnId(tab.connectionId);
+  const activeConn = connections.find((c) => c.id === baseConnId) ?? null;
+  const isConnected =
+    connectedIds.includes(tab.connectionId) || connectedIds.includes(baseConnId);
+
+  const storeSchemaMeta =
+    schemasMap[tab.connectionId] ?? schemasMap[baseConnId] ?? null;
+  const effectiveMeta = storeSchemaMeta ?? localSchemaMeta;
+  const effectiveSchema = resolveActiveSchemaName(
+    effectiveMeta,
+    tab.activeSchema
+  );
+  const effectiveDbName =
+    getScopedDb(tab.connectionId) ??
+    effectiveMeta?.databaseName ??
+    activeConn?.database ??
+    "";
+
+  const hostLabel = activeConn?.host
+    ? `${activeConn.host}${activeConn.port ? `:${activeConn.port}` : ""}`
+    : activeConn?.engine === "sqlite"
+    ? activeConn.database
+    : "";
+
+  const dbSchemaLabel =
+    effectiveSchema && effectiveDbName
+      ? `${effectiveSchema}@${effectiveDbName}`
+      : effectiveDbName || "Select database";
+
+  // Keep refs in sync for Monaco completion provider
+  useEffect(() => {
+    schemaRef.current = effectiveMeta;
+  }, [effectiveMeta]);
+
+  useEffect(() => {
+    activeSchemaRef.current = effectiveSchema;
+  }, [effectiveSchema]);
+
+  useEffect(() => {
+    connectionIdRef.current = tab.connectionId;
+  }, [tab.connectionId]);
+
+  // Seed local column cache from global store cache
+  useEffect(() => {
+    for (const [k, v] of Object.entries(tableMetadataCache)) {
+      tableMetaLocalCacheRef.current.set(k, v);
+    }
+  }, [tableMetadataCache]);
+
+  // Close connection dropdown on outside click
+  useEffect(() => {
+    if (!connMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (connMenuRef.current && !connMenuRef.current.contains(e.target as Node)) {
+        setConnMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [connMenuOpen]);
+
+  // Fetch schema metadata for schema-aware autocomplete whenever connection changes
   useEffect(() => {
     let active = true;
     api
@@ -183,6 +228,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
       .then((meta) => {
         if (active) {
           schemaRef.current = meta;
+          setLocalSchemaMeta(meta);
         }
       })
       .catch(() => {
@@ -192,6 +238,55 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
       active = false;
     };
   }, [tab.connectionId]);
+
+  const handleSelectConnection = async (targetConnId: string) => {
+    setConnMenuOpen(false);
+    if (getBaseConnId(tab.connectionId) === targetConnId) return;
+    setIsSwitchingContext(true);
+    setError(null);
+    try {
+      const targetAlreadyConnected = connectedIds.includes(targetConnId);
+      if (!targetAlreadyConnected && connect) {
+        await connect(targetConnId);
+      }
+      const freshState = useAppStore.getState();
+      const targetMeta =
+        freshState.schemas?.[targetConnId] ??
+        Object.entries(freshState.schemas ?? {}).find(([k]) =>
+          k.startsWith(`${targetConnId}::`)
+        )?.[1];
+      const nextConnId = targetMeta?.databaseName
+        ? `${targetConnId}::${targetMeta.databaseName}`
+        : targetConnId;
+      const nextSchema = resolveActiveSchemaName(targetMeta ?? null, undefined);
+      setSqlTabContext?.(tab.id, nextConnId, nextSchema);
+    } finally {
+      setIsSwitchingContext(false);
+    }
+  };
+
+  const handleRefreshContextMetadata = async () => {
+    setIsSwitchingContext(true);
+    try {
+      // Clear cached table columns for this connection so fresh columns are fetched
+      const prefix = `${tab.connectionId}::`;
+      for (const k of Array.from(tableMetaLocalCacheRef.current.keys())) {
+        if (k.startsWith(prefix)) {
+          tableMetaLocalCacheRef.current.delete(k);
+        }
+      }
+      if (refreshSchema) {
+        await refreshSchema(tab.connectionId);
+      }
+      const meta = await api.getSchemaMetadata(tab.connectionId);
+      schemaRef.current = meta;
+      setLocalSchemaMeta(meta);
+    } catch {
+      // ignore
+    } finally {
+      setIsSwitchingContext(false);
+    }
+  };
 
   // Cleanup Monaco completion provider on unmount
   useEffect(() => {
@@ -236,7 +331,9 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     setError(null);
     setScriptSummary(null);
     try {
-      const res = await api.executeSql(tab.connectionId, statement);
+      const res = tab.activeSchema
+        ? await api.executeSql(tab.connectionId, statement, tab.activeSchema)
+        : await api.executeSql(tab.connectionId, statement);
       setResult(res);
       setSelectedRows(new Set());
       setSelectionAnchorRow(null);
@@ -245,7 +342,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     } finally {
       setIsExecuting(false);
     }
-  }, [getStatementToExecute, tab.connectionId]);
+  }, [getStatementToExecute, tab.connectionId, tab.activeSchema]);
 
   const executeScript = useCallback(async () => {
     const fullText = editorRef.current?.getModel()?.getValue() ?? sql;
@@ -264,7 +361,9 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
 
     try {
       for (const stmt of statements) {
-        const res = await api.executeSql(tab.connectionId, stmt);
+        const res = tab.activeSchema
+          ? await api.executeSql(tab.connectionId, stmt, tab.activeSchema)
+          : await api.executeSql(tab.connectionId, stmt);
         lastResult = res;
         totalDuration += res.durationMs;
         executedCount += 1;
@@ -286,7 +385,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     } finally {
       setIsExecuting(false);
     }
-  }, [sql, tab.connectionId]);
+  }, [sql, tab.connectionId, tab.activeSchema]);
 
   // Keep latest executeStatement ref for Monaco keybinding
   const executeStatementRef = useRef(executeStatement);
@@ -303,11 +402,17 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
       void executeStatementRef.current();
     });
 
-    // Register schema-aware SQL completion provider
+    // Register schema- and column-aware SQL completion provider scoped to this editor model
     completionDisposableRef.current?.dispose();
     completionDisposableRef.current =
       monaco.languages.registerCompletionItemProvider("sql", {
-        provideCompletionItems: (model: any, position: any) => {
+        triggerCharacters: ["."],
+        provideCompletionItems: async (model: any, position: any) => {
+          // Only provide suggestions for this tab's own Monaco model
+          if (model !== editor.getModel()) {
+            return { suggestions: [] };
+          }
+
           const word = model.getWordUntilPosition(position);
           const range = {
             startLineNumber: position.lineNumber,
@@ -316,56 +421,67 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
             endColumn: word.endColumn,
           };
 
-          const suggestions: Array<{
-            label: string;
-            kind: number;
-            insertText: string;
-            detail: string;
-            range: typeof range;
-          }> = [];
+          const fullSql: string = model.getValue();
+          const cursorOffset: number = model.getOffsetAt(position);
+          const textBeforeCursor = fullSql.slice(0, cursorOffset);
+          const currentConnId = connectionIdRef.current;
 
-          for (const kw of SQL_KEYWORDS) {
-            suggestions.push({
-              label: kw,
-              kind: monaco.languages.CompletionItemKind.Keyword,
-              insertText: kw,
-              detail: "SQL Keyword",
+          const getTableMeta = async (
+            tableKey: string
+          ): Promise<TableMetadata | null> => {
+            const cacheKey = `${currentConnId}::${tableKey}`;
+            const cached = tableMetaLocalCacheRef.current.get(cacheKey);
+            if (cached) return cached;
+
+            const existingInFlight =
+              tableMetaInFlightRef.current.get(cacheKey);
+            if (existingInFlight) return existingInFlight;
+
+            const promise = api
+              .getTableMetadata(currentConnId, tableKey)
+              .then((meta) => {
+                tableMetaLocalCacheRef.current.set(cacheKey, meta);
+                return meta;
+              })
+              .catch(() => null)
+              .finally(() => {
+                tableMetaInFlightRef.current.delete(cacheKey);
+              });
+
+            tableMetaInFlightRef.current.set(cacheKey, promise);
+            return promise;
+          };
+
+          const items = await buildSqlCompletions({
+            fullSql,
+            textBeforeCursor,
+            cursorOffset,
+            schemaMetadata: schemaRef.current,
+            activeSchema: activeSchemaRef.current,
+            getTableMetadata: getTableMeta,
+          });
+
+          const kindMap = {
+            keyword: monaco.languages.CompletionItemKind.Keyword,
+            schema: monaco.languages.CompletionItemKind.Module,
+            table: monaco.languages.CompletionItemKind.Class,
+            view: monaco.languages.CompletionItemKind.Interface,
+            column: monaco.languages.CompletionItemKind.Field,
+            function: monaco.languages.CompletionItemKind.Function,
+            sequence: monaco.languages.CompletionItemKind.Constant,
+          };
+
+          return {
+            suggestions: items.map((item) => ({
+              label: item.label,
+              kind: kindMap[item.kind],
+              insertText: item.insertText,
+              detail: item.detail,
+              documentation: item.documentation,
+              sortText: item.sortText,
               range,
-            });
-          }
-
-          const schema = schemaRef.current;
-          if (schema) {
-            for (const table of schema.tables) {
-              suggestions.push({
-                label: table,
-                kind: monaco.languages.CompletionItemKind.Class,
-                insertText: table,
-                detail: `Table (${schema.databaseName})`,
-                range,
-              });
-            }
-            for (const view of schema.views) {
-              suggestions.push({
-                label: view,
-                kind: monaco.languages.CompletionItemKind.Interface,
-                insertText: view,
-                detail: `View (${schema.databaseName})`,
-                range,
-              });
-            }
-            for (const seq of schema.sequences) {
-              suggestions.push({
-                label: seq.name,
-                kind: monaco.languages.CompletionItemKind.Constant,
-                insertText: seq.name,
-                detail: "Sequence",
-                range,
-              });
-            }
-          }
-
-          return { suggestions };
+            })),
+          };
         },
       });
   };
@@ -1019,41 +1135,196 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   };
 
   return (
-    <div
-      ref={containerRef}
-      onDragOver={handleContainerDragOver}
-      onDragLeave={handleContainerDragLeave}
-      onDrop={handleContainerDrop}
-      className={`relative flex h-full w-full bg-[#1e1f22] text-[#dfe1e5] select-none overflow-hidden ${
-        isHorizontalDock ? "flex-row" : "flex-col"
-      }`}
-    >
-      {resultDropPreview && (
-        <div className="pointer-events-none absolute inset-0 z-30">
-          <div
-            className={`absolute ${dockOverlayStyle[resultDropPreview]} bg-[#3574f0]/25 border-2 border-[#3574f0] transition-all duration-75 flex items-center justify-center`}
-          >
-            <span className="px-2.5 py-1 rounded bg-[#1e1f22]/90 border border-[#3574f0] text-[#dfe1e5] text-xs font-medium shadow-lg">
-              {dockOverlayLabel[resultDropPreview]}
-            </span>
+    <div className="flex flex-col h-full w-full bg-[#1e1f22] text-[#dfe1e5] select-none overflow-hidden">
+      {/* DBeaver-style SQL Context Bar: Active Connection (Host) & Database/Schema */}
+      <div className="flex items-center justify-between gap-2 px-2.5 h-8 bg-[#2b2d30] border-b border-[#393b40] text-xs shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {/* Connection / DB Host Selector */}
+          <div className="relative" ref={connMenuRef}>
+            <button
+              type="button"
+              onClick={() => setConnMenuOpen((v) => !v)}
+              title={
+                activeConn
+                  ? `Connection: ${activeConn.name}${hostLabel ? ` (${hostLabel})` : ""} — click to switch`
+                  : "Select Connection"
+              }
+              className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#1e1f22] hover:bg-[#35373b] border border-[#393b40] text-[#dfe1e5] transition-colors max-w-[260px]"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  isConnected ? "bg-emerald-400" : "bg-[#6f737a]"
+                }`}
+              />
+              <Server className="w-3.5 h-3.5 text-[#3794ff] shrink-0" />
+              <span className="font-medium truncate">
+                {activeConn?.name ?? tab.connectionId}
+              </span>
+              {hostLabel && (
+                <span className="text-[11px] text-[#858585] truncate hidden sm:inline">
+                  ({hostLabel})
+                </span>
+              )}
+              <ChevronDown className="w-3 h-3 text-[#9da0a8] shrink-0" />
+            </button>
+
+            {connMenuOpen && (
+              <div className="absolute left-0 top-full mt-1 w-72 max-h-72 overflow-y-auto bg-[#252526] border border-[#454545] rounded shadow-xl py-1 z-50">
+                <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-[#858585] border-b border-[#3c3c3c]">
+                  Switch SQL Script Connection
+                </div>
+                {connections.length === 0 ? (
+                  <div className="px-3 py-2 text-[#858585]">
+                    No connections configured
+                  </div>
+                ) : (
+                  connections.map((c) => {
+                    const isSelected = c.id === baseConnId;
+                    const cConnected = connectedIds.includes(c.id);
+                    const cHost = c.host
+                      ? `${c.host}${c.port ? `:${c.port}` : ""}`
+                      : c.database;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => void handleSelectConnection(c.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors ${
+                          isSelected
+                            ? "bg-[#094771] text-white"
+                            : "hover:bg-[#2a2d2e] text-[#d4d4d4]"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              cConnected ? "bg-emerald-400" : "bg-[#6f737a]"
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{c.name}</div>
+                            {cHost && (
+                              <div className="text-[10px] text-[#9da0a8] truncate">
+                                {cHost}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-[10px] uppercase text-[#858585] shrink-0">
+                          {c.engine}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Database / Schema Selector (DBeaver style: schema@database) */}
+          <button
+            type="button"
+            onClick={() => setChooseDbModalOpen(true)}
+            title="Choose Database/Schema for this SQL script and autocomplete"
+            className="flex items-center gap-1.5 px-2 py-1 rounded bg-[#1e1f22] hover:bg-[#35373b] border border-[#393b40] text-[#dfe1e5] transition-colors max-w-[260px]"
+          >
+            {effectiveSchema ? (
+              <Layers className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            ) : (
+              <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            )}
+            <span className="font-mono text-[11px] truncate">
+              {dbSchemaLabel}
+            </span>
+            <ChevronDown className="w-3 h-3 text-[#9da0a8] shrink-0" />
+          </button>
+
+          {/* Refresh Metadata for Autocomplete */}
+          <button
+            type="button"
+            onClick={() => void handleRefreshContextMetadata()}
+            disabled={isSwitchingContext}
+            title="Refresh tables & columns for autocomplete"
+            className="p-1 rounded hover:bg-[#393b40] text-[#9da0a8] hover:text-[#dfe1e5] disabled:opacity-40 transition-colors"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isSwitchingContext ? "animate-spin" : ""}`}
+            />
+          </button>
         </div>
-      )}
 
-      {resultsFirst ? resultsPane : editorPane}
+        {/* Right side: Engine & Schema summary hint */}
+        <div className="hidden md:flex items-center gap-2 text-[11px] text-[#858585] shrink-0">
+          {effectiveMeta && (
+            <span>
+              {(() => {
+                const activeGroup = effectiveMeta.schemas?.find(
+                  (s) => s.name === effectiveSchema
+                );
+                const tCount = activeGroup
+                  ? activeGroup.tables.length
+                  : effectiveMeta.tables.length;
+                return `${tCount} table${tCount === 1 ? "" : "s"} indexed`;
+              })()}
+            </span>
+          )}
+          {activeConn?.engine && (
+            <span className="px-1.5 py-0.5 rounded bg-[#1e1f22] border border-[#393b40] uppercase text-[10px] text-[#9da0a8]">
+              {activeConn.engine}
+            </span>
+          )}
+        </div>
+      </div>
 
-      {/* Resizable Split Divider */}
+      {/* Editor + Results Split Area */}
       <div
-        onMouseDown={handleDividerMouseDown}
-        className={`bg-[#2b2d30] hover:bg-[#3574f0] transition-colors shrink-0 ${
-          isHorizontalDock
-            ? "w-1.5 h-full cursor-col-resize border-x border-[#393b40]"
-            : "h-1.5 w-full cursor-row-resize border-y border-[#393b40]"
+        ref={containerRef}
+        onDragOver={handleContainerDragOver}
+        onDragLeave={handleContainerDragLeave}
+        onDrop={handleContainerDrop}
+        className={`relative flex flex-1 min-h-0 min-w-0 overflow-hidden ${
+          isHorizontalDock ? "flex-row" : "flex-col"
         }`}
-        title="Drag to resize editor and results"
-      />
+      >
+        {resultDropPreview && (
+          <div className="pointer-events-none absolute inset-0 z-30">
+            <div
+              className={`absolute ${dockOverlayStyle[resultDropPreview]} bg-[#3574f0]/25 border-2 border-[#3574f0] transition-all duration-75 flex items-center justify-center`}
+            >
+              <span className="px-2.5 py-1 rounded bg-[#1e1f22]/90 border border-[#3574f0] text-[#dfe1e5] text-xs font-medium shadow-lg">
+                {dockOverlayLabel[resultDropPreview]}
+              </span>
+            </div>
+          </div>
+        )}
 
-      {resultsFirst ? editorPane : resultsPane}
+        {resultsFirst ? resultsPane : editorPane}
+
+        {/* Resizable Split Divider */}
+        <div
+          onMouseDown={handleDividerMouseDown}
+          className={`bg-[#2b2d30] hover:bg-[#3574f0] transition-colors shrink-0 ${
+            isHorizontalDock
+              ? "w-1.5 h-full cursor-col-resize border-x border-[#393b40]"
+              : "h-1.5 w-full cursor-row-resize border-y border-[#393b40]"
+          }`}
+          title="Drag to resize editor and results"
+        />
+
+        {resultsFirst ? editorPane : resultsPane}
+      </div>
+
+      {/* Choose Database/Schema Modal */}
+      {chooseDbModalOpen && (
+        <ChooseDatabaseSchemaModal
+          connectionId={tab.connectionId}
+          currentSchema={effectiveSchema}
+          onSelect={(nextConnId, nextSchema) => {
+            setSqlTabContext?.(tab.id, nextConnId, nextSchema);
+          }}
+          onClose={() => setChooseDbModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

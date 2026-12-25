@@ -14,13 +14,13 @@ fn set_restrictive_dir_permissions(path: &Path) {
 fn set_restrictive_dir_permissions(_path: &Path) {}
 
 #[cfg(unix)]
-fn set_restrictive_file_permissions(path: &Path) {
+pub(crate) fn set_restrictive_file_permissions(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
 }
 
 #[cfg(not(unix))]
-fn set_restrictive_file_permissions(_path: &Path) {}
+pub(crate) fn set_restrictive_file_permissions(_path: &Path) {}
 
 pub fn app_data_dir() -> Result<PathBuf, String> {
     let home = dirs::home_dir().ok_or_else(|| "Could not determine home directory".to_string())?;

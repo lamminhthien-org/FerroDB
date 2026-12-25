@@ -508,12 +508,16 @@ describe("Connection Wizard, Sidebar, and Modals UI E2E", () => {
       await user.click(productsItem);
       expect(mockOpenTableTab).toHaveBeenCalledWith("mysql-1", "products");
 
-      // Right-click Postgres connection and trigger "New SQL Script"
+      // Right-click Postgres connection, open "SQL Editor" submenu, and trigger "New SQL script"
       fireEvent.contextMenu(pgNode);
-      const newSqlBtn = await screen.findByRole("button", {
-        name: /New SQL Script/i,
+      const sqlEditorBtn = await screen.findByRole("button", {
+        name: /SQL Editor/i,
       });
-      await user.click(newSqlBtn);
+      fireEvent.mouseEnter(sqlEditorBtn.parentElement!);
+      const newSqlBtn = await screen.findByRole("button", {
+        name: /New SQL script/i,
+      });
+      fireEvent.click(newSqlBtn);
       expect(mockOpenSqlTab).toHaveBeenCalledWith("pg-1");
 
       // Right-click Event Triggers in Postgres tree and trigger "Create New Event Trigger"

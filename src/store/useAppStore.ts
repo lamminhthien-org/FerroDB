@@ -46,9 +46,28 @@ interface AppState {
   createRoleConnectionId: string | null;
   createTablespaceConnectionId: string | null;
   createEventTriggerConnectionId: string | null;
+  createFunctionTarget: { connectionId: string; schema?: string | null } | null;
+  createTriggerTarget: {
+    connectionId: string;
+    schema?: string | null;
+    tableName?: string | null;
+  } | null;
+  createViewTarget: {
+    connectionId: string;
+    schema?: string | null;
+    editingViewName?: string | null;
+  } | null;
+  createPublicationConnectionId: string | null;
+  createSubscriptionConnectionId: string | null;
   activeConnectionId: string | null;
   connectedIds: string[];
   connectingIds: string[];
+  connectionErrors: Record<string, string>;
+  connectionErrorPopup: {
+    connectionId: string;
+    connectionName: string;
+    error: string;
+  } | null;
   schemas: Record<string, SchemaMetadata>;
   tableMetadataCache: Record<string, TableMetadata>;
   tabs: EditorTab[];
@@ -78,6 +97,30 @@ interface AppState {
   closeCreateTablespaceModal: () => void;
   openCreateEventTriggerModal: (connectionId: string) => void;
   closeCreateEventTriggerModal: () => void;
+  openCreateFunctionModal: (connectionId: string, schema?: string | null) => void;
+  closeCreateFunctionModal: () => void;
+  openCreateTriggerModal: (
+    connectionId: string,
+    tableName?: string | null,
+    schema?: string | null
+  ) => void;
+  closeCreateTriggerModal: () => void;
+  openCreateViewModal: (
+    connectionId: string,
+    schema?: string | null,
+    editingViewName?: string | null
+  ) => void;
+  closeCreateViewModal: () => void;
+  openCreatePublicationModal: (connectionId: string) => void;
+  closeCreatePublicationModal: () => void;
+  openCreateSubscriptionModal: (connectionId: string) => void;
+  closeCreateSubscriptionModal: () => void;
+  showConnectionErrorPopup: (
+    connectionId: string,
+    connectionName: string,
+    error: string
+  ) => void;
+  dismissConnectionErrorPopup: () => void;
   setActiveConnectionId: (id: string | null) => void;
   connect: (connectionId: string) => Promise<boolean>;
   disconnect: (connectionId: string) => Promise<void>;
@@ -123,6 +166,11 @@ interface AppState {
   setActiveTab: (tabId: string, paneId?: string) => void;
   setActivePane: (paneId: string) => void;
   updateTab: (tabId: string, patch: Partial<EditorTab>) => void;
+  setSqlTabContext: (
+    tabId: string,
+    connectionId: string,
+    activeSchema?: string
+  ) => void;
   dropTabOnPane: (
     tabId: string,
     targetPaneId: string,
@@ -235,6 +283,11 @@ export const getBaseConnectionId = (connectionId: string) => {
   return idx === -1 ? connectionId : connectionId.slice(0, idx);
 };
 
+export const getScopedDatabaseName = (connectionId: string): string | null => {
+  const idx = connectionId.indexOf("::");
+  return idx === -1 ? null : connectionId.slice(idx + 2) || null;
+};
+
 export const useAppStore = create<AppState>((set, get) => ({
   connections: [],
   folders: loadInitialFolders(),
@@ -244,9 +297,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   createRoleConnectionId: null,
   createTablespaceConnectionId: null,
   createEventTriggerConnectionId: null,
+  createFunctionTarget: null,
+  createTriggerTarget: null,
+  createViewTarget: null,
+  createPublicationConnectionId: null,
+  createSubscriptionConnectionId: null,
   activeConnectionId: null,
   connectedIds: [],
   connectingIds: [],
+  connectionErrors: {},
+  connectionErrorPopup: null,
   schemas: {},
   tableMetadataCache: {},
   tabs: [],
@@ -472,14 +532,81 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ createEventTriggerConnectionId: null });
   },
 
+  openCreateFunctionModal: (connectionId, schema) => {
+    set({ createFunctionTarget: { connectionId, schema: schema ?? null } });
+  },
+
+  closeCreateFunctionModal: () => {
+    set({ createFunctionTarget: null });
+  },
+
+  openCreateTriggerModal: (connectionId, tableName, schema) => {
+    set({
+      createTriggerTarget: {
+        connectionId,
+        tableName: tableName ?? null,
+        schema: schema ?? null,
+      },
+    });
+  },
+
+  closeCreateTriggerModal: () => {
+    set({ createTriggerTarget: null });
+  },
+
+  openCreateViewModal: (connectionId, schema, editingViewName) => {
+    set({
+      createViewTarget: {
+        connectionId,
+        schema: schema ?? null,
+        editingViewName: editingViewName ?? null,
+      },
+    });
+  },
+
+  closeCreateViewModal: () => {
+    set({ createViewTarget: null });
+  },
+
+  openCreatePublicationModal: (connectionId) => {
+    set({ createPublicationConnectionId: connectionId });
+  },
+
+  closeCreatePublicationModal: () => {
+    set({ createPublicationConnectionId: null });
+  },
+
+  openCreateSubscriptionModal: (connectionId) => {
+    set({ createSubscriptionConnectionId: connectionId });
+  },
+
+  closeCreateSubscriptionModal: () => {
+    set({ createSubscriptionConnectionId: null });
+  },
+
+  showConnectionErrorPopup: (connectionId, connectionName, error) => {
+    set({ connectionErrorPopup: { connectionId, connectionName, error } });
+  },
+
+  dismissConnectionErrorPopup: () => {
+    set({ connectionErrorPopup: null });
+  },
+
   setActiveConnectionId: (id) => set({ activeConnectionId: id }),
 
   connect: async (connectionId) => {
     const state = get();
     if (state.connectingIds.includes(connectionId)) return false;
-    set({
-      connectingIds: [...state.connectingIds, connectionId],
-      statusMessage: "Connecting...",
+    const connName =
+      state.connections.find((c) => c.id === connectionId)?.name ?? connectionId;
+    set((s) => {
+      const nextErrors = { ...s.connectionErrors };
+      delete nextErrors[connectionId];
+      return {
+        connectingIds: [...s.connectingIds, connectionId],
+        connectionErrors: nextErrors,
+        statusMessage: "Connecting...",
+      };
     });
     try {
       const schema = await api.connectDb(connectionId);
@@ -492,6 +619,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         if (dbConnId && !nextConnected.includes(dbConnId)) nextConnected.push(dbConnId);
         const nextSchemas = { ...s.schemas, [connectionId]: schema };
         if (dbConnId) nextSchemas[dbConnId] = schema;
+        const nextErrors = { ...s.connectionErrors };
+        delete nextErrors[connectionId];
+        if (dbConnId) delete nextErrors[dbConnId];
         const nextTxModes = {
           ...s.transactionModes,
           [connectionId]: s.transactionModes[connectionId] ?? "auto",
@@ -502,6 +632,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         return {
           connectedIds: nextConnected,
           connectingIds: s.connectingIds.filter((id) => id !== connectionId),
+          connectionErrors: nextErrors,
           activeConnectionId: dbConnId ?? connectionId,
           schemas: nextSchemas,
           transactionModes: nextTxModes,
@@ -510,9 +641,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
       return true;
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
       set((s) => ({
         connectingIds: s.connectingIds.filter((id) => id !== connectionId),
-        statusMessage: `Connection failed: ${String(err)}`,
+        connectionErrors: { ...s.connectionErrors, [connectionId]: errMsg },
+        connectionErrorPopup: {
+          connectionId,
+          connectionName: connName,
+          error: errMsg,
+        },
+        statusMessage: `Connection failed: ${errMsg}`,
       }));
       return false;
     }
@@ -523,30 +661,49 @@ export const useAppStore = create<AppState>((set, get) => ({
     const baseId = getBaseConnectionId(connectionId);
     const dbConnId = makeDbConnectionId(baseId, database);
     if (state.connectingIds.includes(dbConnId)) return false;
-    set({
-      connectingIds: [...state.connectingIds, dbConnId],
-      statusMessage: `Connecting to database "${database}"...`,
+    const baseName =
+      state.connections.find((c) => c.id === baseId)?.name ?? baseId;
+    set((s) => {
+      const nextErrors = { ...s.connectionErrors };
+      delete nextErrors[dbConnId];
+      return {
+        connectingIds: [...s.connectingIds, dbConnId],
+        connectionErrors: nextErrors,
+        statusMessage: `Connecting to database "${database}"...`,
+      };
     });
     try {
       const schema = await api.switchDatabase(baseId, database);
-      set((s) => ({
-        connectedIds: s.connectedIds.includes(dbConnId)
-          ? s.connectedIds
-          : [...s.connectedIds, dbConnId],
-        connectingIds: s.connectingIds.filter((id) => id !== dbConnId),
-        activeConnectionId: dbConnId,
-        schemas: { ...s.schemas, [dbConnId]: schema },
-        transactionModes: {
-          ...s.transactionModes,
-          [dbConnId]: s.transactionModes[dbConnId] ?? "auto",
-        },
-        statusMessage: `Connected to database "${schema.databaseName}"`,
-      }));
+      set((s) => {
+        const nextErrors = { ...s.connectionErrors };
+        delete nextErrors[dbConnId];
+        return {
+          connectedIds: s.connectedIds.includes(dbConnId)
+            ? s.connectedIds
+            : [...s.connectedIds, dbConnId],
+          connectingIds: s.connectingIds.filter((id) => id !== dbConnId),
+          connectionErrors: nextErrors,
+          activeConnectionId: dbConnId,
+          schemas: { ...s.schemas, [dbConnId]: schema },
+          transactionModes: {
+            ...s.transactionModes,
+            [dbConnId]: s.transactionModes[dbConnId] ?? "auto",
+          },
+          statusMessage: `Connected to database "${schema.databaseName}"`,
+        };
+      });
       return true;
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
       set((s) => ({
         connectingIds: s.connectingIds.filter((id) => id !== dbConnId),
-        statusMessage: `Failed to connect to database "${database}": ${String(err)}`,
+        connectionErrors: { ...s.connectionErrors, [dbConnId]: errMsg },
+        connectionErrorPopup: {
+          connectionId: dbConnId,
+          connectionName: `${baseName} / ${database}`,
+          error: errMsg,
+        },
+        statusMessage: `Failed to connect to database "${database}": ${errMsg}`,
       }));
       return false;
     }
@@ -717,6 +874,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const id = `sql:${Date.now()}:${sqlCounter}`;
     const tabTitle = title ?? `Script-${sqlCounter++}.sql`;
+    const meta = state.schemas[connId] ?? state.schemas[getBaseConnectionId(connId)];
+    const defaultSchema =
+      meta?.schemas && meta.schemas.length > 0
+        ? meta.schemas.find((sc) => sc.name === "public")?.name ?? meta.schemas[0].name
+        : undefined;
     set((s) => {
       const targetPaneId =
         (paneId && findLeaf(s.layout, paneId)?.id) ??
@@ -727,6 +889,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         type: "sql",
         title: tabTitle,
         connectionId: connId,
+        activeSchema: defaultSchema,
         sqlContent: initialSql,
       };
       return {
@@ -883,6 +1046,30 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   closeActiveModalOrTab: () => {
     const state = get();
+    if (state.connectionErrorPopup) {
+      state.dismissConnectionErrorPopup();
+      return;
+    }
+    if (state.createSubscriptionConnectionId) {
+      state.closeCreateSubscriptionModal();
+      return;
+    }
+    if (state.createPublicationConnectionId) {
+      state.closeCreatePublicationModal();
+      return;
+    }
+    if (state.createViewTarget) {
+      state.closeCreateViewModal();
+      return;
+    }
+    if (state.createTriggerTarget) {
+      state.closeCreateTriggerModal();
+      return;
+    }
+    if (state.createFunctionTarget) {
+      state.closeCreateFunctionModal();
+      return;
+    }
     if (state.createEventTriggerConnectionId) {
       state.closeCreateEventTriggerModal();
       return;
@@ -954,6 +1141,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateTab: (tabId, patch) => {
     set((s) => ({
       tabs: s.tabs.map((t) => (t.id === tabId ? { ...t, ...patch } : t)),
+    }));
+  },
+
+  setSqlTabContext: (tabId, connectionId, activeSchema) => {
+    set((s) => ({
+      tabs: s.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              connectionId,
+              activeSchema,
+            }
+          : t
+      ),
+      activeConnectionId: connectionId,
     }));
   },
 

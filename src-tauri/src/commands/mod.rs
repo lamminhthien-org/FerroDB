@@ -1,10 +1,12 @@
 use crate::db::{create_adapter, AppState};
 use crate::drivers;
 use crate::models::{
-    CellEdit, ConnectionConfig, CreateEventTriggerRequest, CreateRoleRequest,
-    CreateTablespaceRequest, DistinctValueCount, DriverInfo, ExtensionInfo, QueryHistoryEntry,
-    QueryResult, RoleDetailInfo, RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata,
-    SearchHit, TableMetadata, TransactionMode, UpdateRoleRequest,
+    CellEdit, ConnectionConfig, CreateEventTriggerRequest, CreateFunctionRequest,
+    CreatePublicationRequest, CreateRoleRequest, CreateSubscriptionRequest,
+    CreateTablespaceRequest, CreateTriggerRequest, CreateViewRequest,
+    DistinctValueCount, DriverInfo, ExtensionInfo, QueryHistoryEntry, QueryResult, RoleDetailInfo,
+    RolePermissionEntry, RolePermissionUpdateRequest, SchemaMetadata, SearchHit, TableMetadata,
+    TransactionMode, UpdateRoleRequest,
 };
 use crate::storage;
 use std::collections::HashMap;
@@ -310,9 +312,12 @@ pub async fn execute_sql(
     state: State<'_, AppState>,
     connection_id: String,
     sql: String,
+    schema: Option<String>,
 ) -> Result<QueryResult, String> {
     let adapter = state.get_adapter(&connection_id).await?;
-    let res = adapter.execute_sql(&sql).await;
+    let res = adapter
+        .execute_sql_in_schema(&sql, schema.as_deref())
+        .await;
     match &res {
         Ok(qr) => {
             let rows = qr.affected_rows.map(|a| a as usize).unwrap_or(qr.row_count);
@@ -679,4 +684,216 @@ pub async fn drop_event_trigger(
         .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
         .await;
     Ok(sql)
+}
+
+#[tauri::command]
+pub async fn create_function(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateFunctionRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_function(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_function(
+    state: State<'_, AppState>,
+    connection_id: String,
+    schema: Option<String>,
+    name: String,
+    cascade: Option<bool>,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter
+        .drop_function(schema.as_deref(), &name, cascade.unwrap_or(false))
+        .await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn create_trigger(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateTriggerRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_trigger(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_trigger(
+    state: State<'_, AppState>,
+    connection_id: String,
+    schema: Option<String>,
+    table_name: String,
+    name: String,
+    cascade: Option<bool>,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter
+        .drop_trigger(
+            schema.as_deref(),
+            &table_name,
+            &name,
+            cascade.unwrap_or(false),
+        )
+        .await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn create_view(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateViewRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_view(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn get_view_definition(
+    state: State<'_, AppState>,
+    connection_id: String,
+    schema: Option<String>,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter
+        .get_view_definition(schema.as_deref(), &name)
+        .await
+}
+
+#[tauri::command]
+pub async fn drop_view(
+    state: State<'_, AppState>,
+    connection_id: String,
+    schema: Option<String>,
+    name: String,
+    cascade: Option<bool>,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter
+        .drop_view(schema.as_deref(), &name, cascade.unwrap_or(false))
+        .await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn create_publication(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreatePublicationRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_publication(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_publication(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+    cascade: Option<bool>,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter
+        .drop_publication(&name, cascade.unwrap_or(false))
+        .await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn get_publication_ddl(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.get_publication_ddl(&name).await
+}
+
+#[tauri::command]
+pub async fn create_subscription(
+    state: State<'_, AppState>,
+    connection_id: String,
+    req: CreateSubscriptionRequest,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.create_subscription(&req).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn drop_subscription(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+    cascade: Option<bool>,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter
+        .drop_subscription(&name, cascade.unwrap_or(false))
+        .await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn set_subscription_enabled(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+    enabled: bool,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    let sql = adapter.set_subscription_enabled(&name, enabled).await?;
+    state
+        .log_query(&connection_id, &sql, 0, 0, "Success".to_string())
+        .await;
+    Ok(sql)
+}
+
+#[tauri::command]
+pub async fn get_subscription_ddl(
+    state: State<'_, AppState>,
+    connection_id: String,
+    name: String,
+) -> Result<String, String> {
+    let adapter = state.get_adapter(&connection_id).await?;
+    adapter.get_subscription_ddl(&name).await
 }

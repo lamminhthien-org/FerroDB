@@ -1,5 +1,27 @@
 # Release Notes
 
+## v0.1.7 (2026-12-25)
+
+### Features & Improvements
+- **SQL Editor Database/Schema Context & Smart Autocomplete**:
+  - Added a **Choose Database / Schema** selector (`schema@database`) in both the Top Toolbar and SQL Editor tab header so queries can target any database or schema on the active connection.
+  - Added schema-aware SQL execution (`execute_sql_in_schema`) on the backend so queries run against the selected schema context.
+  - Added context-aware SQL autocomplete with table/alias extraction, schema/table/view/function/sequence suggestions, and on-demand column completions.
+- **Database Object Management (Functions, Triggers, Views, Publications & Subscriptions)**:
+  - Added **Create / Drop Function** modal, sidebar context menus, and backend commands for PostgreSQL and MySQL.
+  - Added **Create / Drop Trigger** modal, sidebar context menus, and backend commands for PostgreSQL, MySQL, and SQLite.
+  - Added **Create / Edit / Drop View** modal with view definition loading, sidebar context menus, and backend commands for PostgreSQL, MySQL, and SQLite.
+  - Added PostgreSQL logical replication management: **Create / Drop / View DDL** for **Publications** and **Create / Drop / Enable / Disable / View DDL** for **Subscriptions**.
+- **Role Permission Confirmation Modal**:
+  - Added a confirmation dialog in **Role Properties → Permissions** that previews the generated `GRANT` / `REVOKE` SQL statements (with copy support) before applying changes.
+- **Connection Error Dialog**:
+  - Added a dedicated connection error modal displaying full error details with one-click **Copy**, **Retry**, and **Edit Connection** actions.
+- **Local AES-256-GCM Encrypted Credential Storage**:
+  - Replaced OS `keyring` integration with a local AES-256-GCM encrypted secrets file (`~/.db-client/secrets.enc` with `0o600` permissions) to eliminate OS keychain permission prompts across platforms.
+
+### Testing
+- Added Vitest tests (`sql_context_and_autocomplete.test.tsx`) covering SQL table/alias reference extraction, context-aware autocomplete completions, and the **Choose Database / Schema** modal.
+
 ## v0.1.6 (2026-12-25)
 
 ### Features & Improvements

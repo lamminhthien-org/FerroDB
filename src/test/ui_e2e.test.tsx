@@ -228,8 +228,11 @@ describe("UI E2E interactions", () => {
     await user.click(selectCheckbox);
     await user.click(insertCheckbox);
 
-    // Click Apply Permissions
+    // Click Apply Permissions and confirm in the SQL preview modal
     await user.click(screen.getByRole("button", { name: "Apply Permissions" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Confirm & Run" })
+    );
 
     await waitFor(() => {
       expect(api.updateRolePermissions).toHaveBeenCalledWith("conn-1", {

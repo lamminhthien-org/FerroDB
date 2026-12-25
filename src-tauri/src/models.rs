@@ -419,3 +419,62 @@ pub struct CreateEventTriggerRequest {
     pub function_name: String,
     pub tags: Option<Vec<String>>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateFunctionRequest {
+    pub schema: Option<String>,
+    pub name: String,
+    pub parameters: String,
+    pub return_type: String,
+    pub language: String,
+    pub body: String,
+    pub replace: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTriggerRequest {
+    pub schema: Option<String>,
+    pub table_name: String,
+    pub name: String,
+    pub timing: String,
+    pub events: Vec<String>,
+    pub for_each: String,
+    pub function_name: Option<String>,
+    pub body: Option<String>,
+    pub when_condition: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateViewRequest {
+    pub schema: Option<String>,
+    pub name: String,
+    pub query: String,
+    pub replace: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePublicationRequest {
+    pub name: String,
+    pub all_tables: bool,
+    pub tables: Option<Vec<String>>,
+    pub publish_insert: bool,
+    pub publish_update: bool,
+    pub publish_delete: bool,
+    pub publish_truncate: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateSubscriptionRequest {
+    pub name: String,
+    pub connection_info: String,
+    pub publications: Vec<String>,
+    pub enabled: Option<bool>,
+    pub copy_data: Option<bool>,
+    pub create_slot: Option<bool>,
+    pub slot_name: Option<String>,
+}
