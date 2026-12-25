@@ -155,6 +155,65 @@ pub struct ExtensionInfo {
     pub library: Option<String>,
     pub license: Option<String>,
     pub description: Option<String>,
+    #[serde(default)]
+    pub relocatable: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabasePropertiesInfo {
+    pub name: String,
+    pub description: Option<String>,
+    pub dba: Option<String>,
+    pub default_tablespace: Option<String>,
+    pub encoding: Option<String>,
+    pub collate: Option<String>,
+    pub ctype: Option<String>,
+    pub is_template: bool,
+    pub allow_connect: bool,
+    pub connection_limit: i32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaObjectGroup {
+    pub name: String,
+    #[serde(default)]
+    pub tables: Vec<String>,
+    #[serde(default)]
+    pub foreign_tables: Vec<String>,
+    #[serde(default)]
+    pub views: Vec<String>,
+    #[serde(default)]
+    pub materialized_views: Vec<String>,
+    #[serde(default)]
+    pub indexes: Vec<IndexInfo>,
+    #[serde(default)]
+    pub functions: Vec<String>,
+    #[serde(default)]
+    pub sequences: Vec<SequenceInfo>,
+    #[serde(default)]
+    pub triggers: Vec<TriggerInfo>,
+    #[serde(default)]
+    pub data_types: Vec<DataTypeInfo>,
+    #[serde(default)]
+    pub aggregate_functions: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbSettingInfo {
+    pub name: String,
+    pub value: String,
+    pub category: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DbRoleInfo {
+    pub name: String,
+    pub is_superuser: bool,
+    pub can_login: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,6 +229,26 @@ pub struct SchemaMetadata {
     pub triggers: Vec<TriggerInfo>,
     pub data_types: Vec<DataTypeInfo>,
     pub extensions: Vec<ExtensionInfo>,
+    #[serde(default)]
+    pub schemas: Vec<SchemaObjectGroup>,
+    #[serde(default)]
+    pub event_triggers: Vec<String>,
+    #[serde(default)]
+    pub publications: Vec<String>,
+    #[serde(default)]
+    pub subscriptions: Vec<String>,
+    #[serde(default)]
+    pub tablespaces: Vec<String>,
+    #[serde(default)]
+    pub foreign_data_wrappers: Vec<String>,
+    #[serde(default)]
+    pub foreign_servers: Vec<String>,
+    #[serde(default)]
+    pub settings: Vec<DbSettingInfo>,
+    #[serde(default)]
+    pub roles: Vec<DbRoleInfo>,
+    #[serde(default)]
+    pub database_properties: Option<DatabasePropertiesInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,0 +1,580 @@
+import { useEffect, useState } from "react";
+import {
+  Database,
+  Layers,
+  Zap,
+  Radio,
+  Rss,
+  Puzzle,
+  HardDrive,
+  Server,
+  Users,
+  Box,
+  Plus,
+  Trash2,
+  RefreshCw,
+  Check,
+  Loader2,
+} from "lucide-react";
+import { api } from "../../api/tauri";
+import { useAppStore } from "../../store/useAppStore";
+import type { DatabasePropSection, EditorTab } from "../../types";
+
+interface DatabasePropertiesTabProps {
+  tab: EditorTab;
+}
+
+const SECTIONS: {
+  id: DatabasePropSection;
+  label: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    id: "schemas",
+    label: "Schemas",
+    icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+  },
+  {
+    id: "eventTriggers",
+    label: "Event Triggers",
+    icon: <Zap className="w-3.5 h-3.5 text-orange-400 shrink-0" />,
+  },
+  {
+    id: "publications",
+    label: "Publications",
+    icon: <Radio className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+  },
+  {
+    id: "subscriptions",
+    label: "Subscriptions",
+    icon: <Rss className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+  },
+  {
+    id: "extensions",
+    label: "Extensions",
+    icon: <Puzzle className="w-3.5 h-3.5 text-purple-400 shrink-0" />,
+  },
+  {
+    id: "storage",
+    label: "Storage",
+    icon: <HardDrive className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
+  },
+  {
+    id: "systemInfo",
+    label: "System Info",
+    icon: <Server className="w-3.5 h-3.5 text-teal-400 shrink-0" />,
+  },
+  {
+    id: "roles",
+    label: "Roles",
+    icon: <Users className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+  },
+];
+
+export function DatabasePropertiesTab({ tab }: DatabasePropertiesTabProps) {
+  const {
+    schemas,
+    refreshSchema,
+    openInstallExtensionsModal,
+    setStatusMessage,
+  } = useAppStore();
+
+  const schema = schemas[tab.connectionId];
+  const props = schema?.databaseProperties;
+
+  const [activeSection, setActiveSection] = useState<DatabasePropSection>(
+    tab.initialDbSection ?? "extensions"
+  );
+  const [selectedExtName, setSelectedExtName] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [dropping, setDropping] = useState(false);
+
+  useEffect(() => {
+    if (tab.initialDbSection) {
+      setActiveSection(tab.initialDbSection);
+    }
+  }, [tab.initialDbSection, tab.navNonce]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshSchema(tab.connectionId);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleDropSelectedExt = async () => {
+    if (!selectedExtName) return;
+    setDropping(true);
+    try {
+      await api.dropExtension(tab.connectionId, selectedExtName);
+      setStatusMessage(`Dropped extension "${selectedExtName}"`);
+      setSelectedExtName(null);
+      await refreshSchema(tab.connectionId);
+    } catch (err) {
+      setStatusMessage(
+        `Failed to drop "${selectedExtName}": ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      );
+    } finally {
+      setDropping(false);
+    }
+  };
+
+  const installedExtensions = (schema?.extensions ?? []).filter(
+    (e) => e.installed
+  );
+  const schemaGroups = schema?.schemas ?? [];
+  const eventTriggers = schema?.eventTriggers ?? [];
+  const publications = schema?.publications ?? [];
+  const subscriptions = schema?.subscriptions ?? [];
+  const tablespaces = schema?.tablespaces ?? [];
+  const settings = schema?.settings ?? [];
+  const roles = schema?.roles ?? [];
+
+  return (
+    <div className="flex flex-col h-full w-full bg-[#1e1e1e] text-[#d4d4d4] text-xs select-none overflow-hidden">
+      {/* Top Sub-tab Bar ("Properties") */}
+      <div className="h-8 px-2 bg-[#252526] border-b border-[#3c3c3c] flex items-center justify-between shrink-0">
+        <div className="flex items-center h-full">
+          <div className="h-full px-3 flex items-center gap-1.5 bg-[#1e1e1e] border-t-2 border-t-[#007acc] border-r border-r-[#3c3c3c] text-white font-medium">
+            <Database className="w-3.5 h-3.5 text-sky-400" />
+            <span>Properties</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleRefresh()}
+          disabled={refreshing}
+          title="Refresh database metadata"
+          className="flex items-center gap-1 px-2 py-1 rounded hover:bg-[#3e3e42] text-[#cccccc]"
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
+          />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {/* Top Half: Database Properties Form (2-column grid matching DBeaver) */}
+      <div className="px-4 py-3 bg-[#252526]/60 border-b border-[#3c3c3c] shrink-0">
+        <div className="grid grid-cols-2 gap-x-8 gap-y-2 max-w-[1100px]">
+          {/* Left Column */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">Name:</label>
+              <input
+                type="text"
+                readOnly
+                value={props?.name ?? schema?.databaseName ?? ""}
+                className="h-6 px-2 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-start gap-2">
+              <label className="text-[#cccccc] pt-1">Description:</label>
+              <textarea
+                readOnly
+                rows={2}
+                value={props?.description ?? ""}
+                className="px-2 py-1 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] resize-none focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">DBA:</label>
+              <select
+                disabled
+                value={props?.dba ?? ""}
+                className="h-6 px-2 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] disabled:opacity-90"
+              >
+                <option value={props?.dba ?? ""}>{props?.dba ?? "-"}</option>
+              </select>
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">Default Tablespace:</label>
+              <select
+                disabled
+                value={props?.defaultTablespace ?? "pg_default"}
+                className="h-6 px-2 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] disabled:opacity-90"
+              >
+                <option value={props?.defaultTablespace ?? "pg_default"}>
+                  {props?.defaultTablespace ?? "pg_default"}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          {/* Right Column */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">Default Encoding:</label>
+              <div className="h-6 px-2 flex items-center text-sky-400 underline">
+                {props?.encoding ?? "UTF8"}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">Collate:</label>
+              <input
+                type="text"
+                readOnly
+                value={props?.collate ?? ""}
+                className="h-6 px-2 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">Ctype:</label>
+              <input
+                type="text"
+                readOnly
+                value={props?.ctype ?? ""}
+                className="h-6 px-2 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <span />
+              <div className="flex items-center gap-5 h-6">
+                <label className="flex items-center gap-1.5 text-[#cccccc]">
+                  <input
+                    type="checkbox"
+                    readOnly
+                    checked={Boolean(props?.isTemplate)}
+                    className="accent-[#007acc]"
+                  />
+                  <span>Template</span>
+                </label>
+                <label className="flex items-center gap-1.5 text-[#cccccc]">
+                  <input
+                    type="checkbox"
+                    readOnly
+                    checked={props?.allowConnect ?? true}
+                    className="accent-[#007acc]"
+                  />
+                  <span>Allow Connect</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-[120px_1fr] items-center gap-2">
+              <label className="text-[#cccccc]">Connection Limit:</label>
+              <input
+                type="text"
+                readOnly
+                value={
+                  props?.connectionLimit !== undefined
+                    ? String(props.connectionLimit)
+                    : "-1"
+                }
+                className="h-6 px-2 w-40 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-[#e0e0e0] focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Half: Left Vertical Section Tabs + Right Data Table */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        {/* Left Vertical Section List */}
+        <div className="w-40 bg-[#252526] border-r border-[#3c3c3c] py-1 shrink-0 overflow-y-auto">
+          {SECTIONS.map((sec) => {
+            const isActive = activeSection === sec.id;
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => setActiveSection(sec.id)}
+                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left border-b border-[#2f2f32] transition-colors ${
+                  isActive
+                    ? "bg-[#1e1e1e] text-white font-semibold border-l-2 border-l-[#007acc]"
+                    : "text-[#cccccc] hover:bg-[#2a2d2e]"
+                }`}
+              >
+                {sec.icon}
+                <span className="truncate">{sec.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right Detail Table Area */}
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-[#1e1e1e]">
+          {/* Section-specific toolbar for Extensions */}
+          {activeSection === "extensions" && (
+            <div className="h-8 px-2 bg-[#252526] border-b border-[#3c3c3c] flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openInstallExtensionsModal(tab.connectionId)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-white text-[11px] font-medium"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Install Extension...</span>
+              </button>
+              <button
+                type="button"
+                disabled={!selectedExtName || dropping}
+                onClick={() => void handleDropSelectedExt()}
+                className="flex items-center gap-1 px-2.5 py-1 rounded bg-[#333337] hover:bg-rose-600/80 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed text-[#d4d4d4] text-[11px]"
+              >
+                {dropping ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Drop</span>
+              </button>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-auto">
+            {activeSection === "extensions" && (
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+                  <tr>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-48">
+                      Name
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24">
+                      Version
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24 text-center">
+                      Relocatable
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-36">
+                      Schema
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-32">
+                      Tables
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">Conditions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {installedExtensions.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-3 py-6 text-center text-[#858585]"
+                      >
+                        No extensions installed.
+                      </td>
+                    </tr>
+                  ) : (
+                    installedExtensions.map((ext) => {
+                      const isSelected = selectedExtName === ext.name;
+                      return (
+                        <tr
+                          key={ext.name}
+                          onClick={() => setSelectedExtName(ext.name)}
+                          className={`cursor-pointer border-b border-[#2a2a2a] ${
+                            isSelected
+                              ? "bg-[#094771] text-white"
+                              : "hover:bg-[#2a2d2e] text-[#d4d4d4]"
+                          }`}
+                        >
+                          <td className="px-3 py-1 flex items-center gap-1.5">
+                            <Box className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                            <span>{ext.name}</span>
+                          </td>
+                          <td className="px-3 py-1">
+                            {ext.installedVersion ?? ext.defaultVersion ?? "-"}
+                          </td>
+                          <td className="px-3 py-1 text-center">
+                            <span className="inline-flex items-center justify-center w-4 h-4 rounded border border-[#555555] bg-[#1e1e1e]">
+                              {ext.relocatable && (
+                                <Check className="w-3 h-3 text-sky-400" />
+                              )}
+                            </span>
+                          </td>
+                          <td className="px-3 py-1">{ext.schema ?? "-"}</td>
+                          <td className="px-3 py-1 text-[#858585]"></td>
+                          <td className="px-3 py-1 text-[#858585]"></td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {activeSection === "schemas" && (
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+                  <tr>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                      Name
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24">
+                      Tables
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24">
+                      Views
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24">
+                      Indexes
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-24">
+                      Functions
+                    </th>
+                    <th className="px-3 py-1.5 font-medium w-24">Sequences</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {schemaGroups.map((sg) => (
+                    <tr
+                      key={sg.name}
+                      className="border-b border-[#2a2a2a] hover:bg-[#2a2d2e]"
+                    >
+                      <td className="px-3 py-1 font-medium">{sg.name}</td>
+                      <td className="px-3 py-1">{sg.tables.length}</td>
+                      <td className="px-3 py-1">{sg.views.length}</td>
+                      <td className="px-3 py-1">{sg.indexes.length}</td>
+                      <td className="px-3 py-1">{sg.functions.length}</td>
+                      <td className="px-3 py-1">{sg.sequences.length}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {activeSection === "eventTriggers" && (
+              <SimpleNameTable
+                items={eventTriggers}
+                emptyText="No event triggers found."
+              />
+            )}
+
+            {activeSection === "publications" && (
+              <SimpleNameTable
+                items={publications}
+                emptyText="No publications found."
+              />
+            )}
+
+            {activeSection === "subscriptions" && (
+              <SimpleNameTable
+                items={subscriptions}
+                emptyText="No subscriptions found."
+              />
+            )}
+
+            {activeSection === "storage" && (
+              <SimpleNameTable
+                header="Tablespace"
+                items={tablespaces}
+                emptyText="No tablespaces found."
+              />
+            )}
+
+            {activeSection === "systemInfo" && (
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+                  <tr>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                      Name
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                      Value
+                    </th>
+                    <th className="px-3 py-1.5 font-medium">Category</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {settings.map((st) => (
+                    <tr
+                      key={st.name}
+                      className="border-b border-[#2a2a2a] hover:bg-[#2a2d2e]"
+                    >
+                      <td className="px-3 py-1 font-mono">{st.name}</td>
+                      <td className="px-3 py-1">{st.value}</td>
+                      <td className="px-3 py-1 text-[#969696]">
+                        {st.category ?? ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {activeSection === "roles" && (
+              <table className="w-full border-collapse text-left">
+                <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+                  <tr>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c]">
+                      Role Name
+                    </th>
+                    <th className="px-3 py-1.5 font-medium border-r border-[#3c3c3c] w-28 text-center">
+                      Superuser
+                    </th>
+                    <th className="px-3 py-1.5 font-medium w-28 text-center">
+                      Can Login
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {roles.map((r) => (
+                    <tr
+                      key={r.name}
+                      className="border-b border-[#2a2a2a] hover:bg-[#2a2d2e]"
+                    >
+                      <td className="px-3 py-1">{r.name}</td>
+                      <td className="px-3 py-1 text-center">
+                        {r.isSuperuser ? "Yes" : "No"}
+                      </td>
+                      <td className="px-3 py-1 text-center">
+                        {r.canLogin ? "Yes" : "No"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SimpleNameTable({
+  header = "Name",
+  items,
+  emptyText,
+}: {
+  header?: string;
+  items: string[];
+  emptyText: string;
+}) {
+  return (
+    <table className="w-full border-collapse text-left">
+      <thead className="sticky top-0 bg-[#2d2d30] text-[#cccccc] border-b border-[#3c3c3c]">
+        <tr>
+          <th className="px-3 py-1.5 font-medium">{header}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {items.length === 0 ? (
+          <tr>
+            <td className="px-3 py-6 text-center text-[#858585]">
+              {emptyText}
+            </td>
+          </tr>
+        ) : (
+          items.map((item) => (
+            <tr
+              key={item}
+              className="border-b border-[#2a2a2a] hover:bg-[#2a2d2e]"
+            >
+              <td className="px-3 py-1">{item}</td>
+            </tr>
+          ))
+        )}
+      </tbody>
+    </table>
+  );
+}

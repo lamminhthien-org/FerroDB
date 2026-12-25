@@ -41,6 +41,8 @@ interface AppState {
   connections: ConnectionConfig[];
   folders: string[];
   newConnectionDefaultFolder: string;
+  editingConnection: ConnectionConfig | null;
+  installExtensionsConnectionId: string | null;
   activeConnectionId: string | null;
   connectedIds: string[];
   connectingIds: string[];
@@ -64,6 +66,9 @@ interface AppState {
   deleteFolder: (name: string) => Promise<void>;
   moveConnectionToFolder: (connectionId: string, folder: string) => Promise<void>;
   openNewConnectionModal: (defaultFolder?: string) => void;
+  openEditConnectionModal: (conn: ConnectionConfig) => void;
+  openInstallExtensionsModal: (connectionId: string) => void;
+  closeInstallExtensionsModal: () => void;
   setActiveConnectionId: (id: string | null) => void;
   connect: (connectionId: string) => Promise<void>;
   disconnect: (connectionId: string) => Promise<void>;
@@ -93,7 +98,13 @@ interface AppState {
     paneId?: string
   ) => void;
   openExtensionsTab: (connectionId: string, paneId?: string) => void;
+  openDatabaseTab: (
+    connectionId: string,
+    initialDbSection?: EditorTab["initialDbSection"],
+    paneId?: string
+  ) => void;
   closeTab: (tabId: string) => void;
+  closeActiveModalOrTab: () => void;
   setActiveTab: (tabId: string, paneId?: string) => void;
   setActivePane: (paneId: string) => void;
   updateTab: (tabId: string, patch: Partial<EditorTab>) => void;
@@ -205,6 +216,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   connections: [],
   folders: loadInitialFolders(),
   newConnectionDefaultFolder: "",
+  editingConnection: null,
+  installExtensionsConnectionId: null,
   activeConnectionId: null,
   connectedIds: [],
   connectingIds: [],
@@ -388,8 +401,25 @@ export const useAppStore = create<AppState>((set, get) => ({
   openNewConnectionModal: (defaultFolder = "") => {
     set((s) => ({
       newConnectionDefaultFolder: defaultFolder,
+      editingConnection: null,
       modals: { ...s.modals, newConnection: true },
     }));
+  },
+
+  openEditConnectionModal: (conn) => {
+    set((s) => ({
+      editingConnection: conn,
+      newConnectionDefaultFolder: conn.folder || "",
+      modals: { ...s.modals, newConnection: true },
+    }));
+  },
+
+  openInstallExtensionsModal: (connectionId) => {
+    set({ installExtensionsConnectionId: connectionId });
+  },
+
+  closeInstallExtensionsModal: () => {
+    set({ installExtensionsConnectionId: null });
   },
 
   setActiveConnectionId: (id) => set({ activeConnectionId: id }),
@@ -637,6 +667,59 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
   },
 
+  openDatabaseTab: (connectionId, initialDbSection = "extensions", paneId) => {
+    const id = `database:${connectionId}`;
+    const conn = get().connections.find((c) => c.id === connectionId);
+    const dbName =
+      get().schemas[connectionId]?.databaseName ?? conn?.database ?? connectionId;
+    set((s) => {
+      const existing = s.tabs.find((t) => t.id === id);
+      const updatedTabs = existing
+        ? s.tabs.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  initialDbSection,
+                  navNonce: (t.navNonce ?? 0) + 1,
+                }
+              : t
+          )
+        : s.tabs;
+      if (existing) {
+        const existingLeaf = findLeafContainingTab(s.layout, id);
+        if (existingLeaf) {
+          return {
+            tabs: updatedTabs,
+            layout: updateLeaf(s.layout, existingLeaf.id, (leaf) => ({
+              ...leaf,
+              activeTabId: id,
+            })),
+            activePaneId: existingLeaf.id,
+            activeConnectionId: connectionId,
+          };
+        }
+      }
+      const targetPaneId =
+        (paneId && findLeaf(s.layout, paneId)?.id) ??
+        findLeaf(s.layout, s.activePaneId)?.id ??
+        getFirstLeaf(s.layout).id;
+      const newTab: EditorTab = {
+        id,
+        type: "database",
+        title: dbName,
+        connectionId,
+        initialDbSection,
+        navNonce: 1,
+      };
+      return {
+        tabs: existing ? updatedTabs : [...s.tabs, newTab],
+        layout: addTabToPane(s.layout, targetPaneId, id),
+        activePaneId: targetPaneId,
+        activeConnectionId: connectionId,
+      };
+    });
+  },
+
   closeTab: (tabId) => {
     set((s) => {
       const closing = s.tabs.find((t) => t.id === tabId);
@@ -651,6 +734,33 @@ export const useAppStore = create<AppState>((set, get) => ({
         activePaneId: nextActivePaneId,
       };
     });
+  },
+
+  closeActiveModalOrTab: () => {
+    const state = get();
+    if (state.installExtensionsConnectionId) {
+      state.closeInstallExtensionsModal();
+      return;
+    }
+    const modalOrder: (keyof ModalsState)[] = [
+      "about",
+      "themePicker",
+      "globalSearch",
+      "transactionLog",
+      "driverManager",
+      "newConnection",
+    ];
+    for (const modalKey of modalOrder) {
+      if (state.modals[modalKey]) {
+        state.setModal(modalKey, false);
+        return;
+      }
+    }
+    const activeLeaf =
+      findLeaf(state.layout, state.activePaneId) ?? getFirstLeaf(state.layout);
+    if (activeLeaf.activeTabId) {
+      state.closeTab(activeLeaf.activeTabId);
+    }
   },
 
   setActiveTab: (tabId, paneId) => {
@@ -790,6 +900,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setModal: (modal, open) => {
     set((s) => ({
       modals: { ...s.modals, [modal]: open },
+      ...(modal === "newConnection" && !open ? { editingConnection: null } : {}),
     }));
   },
 

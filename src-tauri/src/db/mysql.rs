@@ -252,6 +252,16 @@ impl DatabaseAdapter for MysqlAdapter {
             triggers,
             data_types: mysql_data_types(),
             extensions,
+            schemas: Vec::new(),
+            event_triggers: Vec::new(),
+            publications: Vec::new(),
+            subscriptions: Vec::new(),
+            tablespaces: Vec::new(),
+            foreign_data_wrappers: Vec::new(),
+            foreign_servers: Vec::new(),
+            settings: Vec::new(),
+            roles: Vec::new(),
+            database_properties: None,
         })
     }
 
@@ -650,6 +660,7 @@ impl DatabaseAdapter for MysqlAdapter {
                     library: r.try_get("PLUGIN_LIBRARY").ok(),
                     license: r.try_get("PLUGIN_LICENSE").ok(),
                     description: r.try_get("PLUGIN_DESCRIPTION").ok(),
+                    relocatable: None,
                 });
             }
         }
@@ -672,6 +683,7 @@ impl DatabaseAdapter for MysqlAdapter {
                     library: None,
                     license: None,
                     description: Some("MySQL Server Component".to_string()),
+                    relocatable: None,
                 });
             }
         }

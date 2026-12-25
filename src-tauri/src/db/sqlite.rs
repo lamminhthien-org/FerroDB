@@ -399,6 +399,16 @@ impl DatabaseAdapter for SqliteAdapter {
                 triggers,
                 data_types: sqlite_data_types(),
                 extensions: Vec::new(),
+                schemas: Vec::new(),
+                event_triggers: Vec::new(),
+                publications: Vec::new(),
+                subscriptions: Vec::new(),
+                tablespaces: Vec::new(),
+                foreign_data_wrappers: Vec::new(),
+                foreign_servers: Vec::new(),
+                settings: Vec::new(),
+                roles: Vec::new(),
+                database_properties: None,
             })
         })
         .await

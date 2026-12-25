@@ -14,6 +14,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { TableEditor } from "../editors/TableEditor";
 import { SqlEditorTab } from "../editors/SqlEditorTab";
 import { ExtensionsTab } from "../editors/ExtensionsTab";
+import { DatabasePropertiesTab } from "../editors/DatabasePropertiesTab";
 import type {
   DropPosition,
   EditorTab,
@@ -40,6 +41,8 @@ function TabIcon({ type }: { type: EditorTab["type"] }) {
     return <Table2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
   if (type === "sql")
     return <FileCode2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />;
+  if (type === "database")
+    return <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />;
   return <Puzzle className="w-3.5 h-3.5 text-purple-400 shrink-0" />;
 }
 
@@ -303,6 +306,8 @@ function LeafPane({
           <TableEditor key={activeTab.id} tab={activeTab} />
         ) : activeTab.type === "sql" ? (
           <SqlEditorTab key={activeTab.id} tab={activeTab} />
+        ) : activeTab.type === "database" ? (
+          <DatabasePropertiesTab key={activeTab.id} tab={activeTab} />
         ) : (
           <ExtensionsTab key={activeTab.id} tab={activeTab} />
         )}

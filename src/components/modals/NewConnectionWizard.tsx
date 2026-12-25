@@ -76,21 +76,29 @@ export function NewConnectionWizard() {
   const {
     folders,
     newConnectionDefaultFolder,
+    editingConnection,
+    connectedIds,
     setModal,
     loadConnections,
     connect,
+    disconnect,
   } = useAppStore();
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const isEditing = Boolean(editingConnection);
+  const [step, setStep] = useState<1 | 2 | 3>(isEditing ? 3 : 1);
 
   // Step 1
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<"score" | "title">("score");
-  const [selectedEngine, setSelectedEngine] = useState<DbEngine>("postgres");
+  const [selectedEngine, setSelectedEngine] = useState<DbEngine>(
+    editingConnection?.engine ?? "postgres"
+  );
 
   // Step 2
   const [drivers, setDrivers] = useState<DriverInfo[]>([]);
-  const [selectedDriverId, setSelectedDriverId] = useState("postgres");
+  const [selectedDriverId, setSelectedDriverId] = useState(
+    editingConnection?.driverId ?? "postgres"
+  );
 
   // Step 3
   const [settingsTab, setSettingsTab] = useState<
@@ -98,28 +106,54 @@ export function NewConnectionWizard() {
   >("main");
   const [connectBy, setConnectBy] = useState<"host" | "url">("host");
   const [customUrl, setCustomUrl] = useState("");
-  const [name, setName] = useState("New PostgreSQL");
-  const [folder, setFolder] = useState(newConnectionDefaultFolder || "");
-  const [host, setHost] = useState("localhost");
-  const [port, setPort] = useState("5432");
-  const [database, setDatabase] = useState("postgres");
-  const [username, setUsername] = useState("postgres");
+  const [name, setName] = useState(editingConnection?.name ?? "New PostgreSQL");
+  const [folder, setFolder] = useState(
+    editingConnection?.folder ?? (newConnectionDefaultFolder || "")
+  );
+  const [host, setHost] = useState(editingConnection?.host ?? "localhost");
+  const [port, setPort] = useState(
+    editingConnection?.port != null ? String(editingConnection.port) : "5432"
+  );
+  const [database, setDatabase] = useState(
+    editingConnection?.database ?? "postgres"
+  );
+  const [username, setUsername] = useState(
+    editingConnection?.username ?? "postgres"
+  );
   const [password, setPassword] = useState("");
-  const [savePassword, setSavePassword] = useState(true);
-  const [sslMode, setSslMode] = useState("prefer");
-  const [readOnly, setReadOnly] = useState(false);
+  const [savePassword, setSavePassword] = useState(
+    editingConnection?.savePassword ?? true
+  );
+  const [sslMode, setSslMode] = useState(editingConnection?.sslMode ?? "prefer");
+  const [readOnly, setReadOnly] = useState(Boolean(editingConnection?.readOnly));
 
   // Advanced
-  const [sessionRole, setSessionRole] = useState("");
-  const [localClient, setLocalClient] = useState("");
-  const [showAllDatabases, setShowAllDatabases] = useState(true);
-  const [showTemplateDatabases, setShowTemplateDatabases] = useState(false);
-  const [usePreparedStatements, setUsePreparedStatements] = useState(true);
+  const [sessionRole, setSessionRole] = useState(
+    editingConnection?.advanced?.sessionRole ?? ""
+  );
+  const [localClient, setLocalClient] = useState(
+    editingConnection?.advanced?.localClient ?? ""
+  );
+  const [showAllDatabases, setShowAllDatabases] = useState(
+    editingConnection?.advanced?.showAllDatabases ?? true
+  );
+  const [showTemplateDatabases, setShowTemplateDatabases] = useState(
+    editingConnection?.advanced?.showTemplateDatabases ?? false
+  );
+  const [usePreparedStatements, setUsePreparedStatements] = useState(
+    editingConnection?.advanced?.usePreparedStatements ?? true
+  );
 
   // Driver Properties
-  const [propRows, setPropRows] = useState<{ key: string; value: string }[]>([
-    { key: "connectTimeout", value: "10" },
-  ]);
+  const [propRows, setPropRows] = useState<{ key: string; value: string }[]>(() => {
+    if (editingConnection?.driverProperties) {
+      const entries = Object.entries(editingConnection.driverProperties).map(
+        ([key, value]) => ({ key, value })
+      );
+      if (entries.length > 0) return entries;
+    }
+    return [{ key: "connectTimeout", value: "10" }];
+  });
 
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
@@ -178,7 +212,7 @@ export function NewConnectionWizard() {
       if (row.key.trim()) driverProperties[row.key.trim()] = row.value;
     }
     return {
-      id: `conn_${Date.now()}`,
+      id: editingConnection?.id ?? `conn_${Date.now()}`,
       name: name.trim() || `New ${selectedEngine}`,
       folder: folder.trim(),
       engine: selectedEngine,
@@ -192,8 +226,12 @@ export function NewConnectionWizard() {
           : undefined,
       database: database.trim(),
       username: selectedEngine === "sqlite" ? undefined : username.trim(),
-      password: selectedEngine === "sqlite" ? undefined : password,
+      password:
+        selectedEngine === "sqlite"
+          ? undefined
+          : password || undefined,
       savePassword,
+      hasPassword: editingConnection?.hasPassword,
       sslMode: selectedEngine === "sqlite" ? undefined : sslMode,
       readOnly,
       advanced: {
@@ -244,10 +282,19 @@ export function NewConnectionWizard() {
   const handleSave = async () => {
     setSaving(true);
     try {
+      const wasConnected =
+        editingConnection != null && connectedIds.includes(editingConnection.id);
       const saved = await api.saveConnection(buildConfig());
       await loadConnections();
       setModal("newConnection", false);
-      connect(saved.id).catch(() => {});
+      if (isEditing) {
+        if (wasConnected) {
+          await disconnect(saved.id).catch(() => {});
+          connect(saved.id).catch(() => {});
+        }
+      } else {
+        connect(saved.id).catch(() => {});
+      }
     } catch (err) {
       setTestResult({ ok: false, message: `Save failed: ${String(err)}` });
     } finally {
@@ -281,16 +328,18 @@ export function NewConnectionWizard() {
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-[#3794ff]" />
             <span className="font-semibold text-sm text-white">
-              Connect to a Database
+              {isEditing ? "Edit Connection" : "Connect to a Database"}
             </span>
             <span className="text-xs text-[#969696]">
-              — Step {step} of 3 (
-              {step === 1
-                ? "Select Database"
-                : step === 2
-                ? "Select Driver"
-                : "Connection Settings"}
-              )
+              {isEditing
+                ? `— ${editingConnection?.name}`
+                : `— Step ${step} of 3 (${
+                    step === 1
+                      ? "Select Database"
+                      : step === 2
+                      ? "Select Driver"
+                      : "Connection Settings"
+                  })`}
             </span>
           </div>
           <button
@@ -809,7 +858,7 @@ export function NewConnectionWizard() {
             >
               Cancel
             </button>
-            {step > 1 && (
+            {step > 1 && !isEditing && (
               <button
                 onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3)}
                 className="flex items-center gap-1 px-3 py-1.5 rounded bg-[#333337] hover:bg-[#3e3e42] text-xs text-[#d4d4d4]"
@@ -833,7 +882,7 @@ export function NewConnectionWizard() {
                 className="flex items-center gap-1.5 px-4 py-1.5 rounded bg-[#007acc] hover:bg-[#1f8ad2] text-xs text-white font-medium"
               >
                 {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Finish
+                {isEditing ? "Save Changes" : "Finish"}
               </button>
             )}
           </div>

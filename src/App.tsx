@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useAppStore } from "./store/useAppStore";
 import { TopToolbar } from "./components/layout/TopToolbar";
@@ -11,15 +12,20 @@ import { TransactionLogModal } from "./components/modals/TransactionLogModal";
 import { GlobalSearchModal } from "./components/modals/GlobalSearchModal";
 import { ThemePickerModal } from "./components/modals/ThemePickerModal";
 import { AboutModal } from "./components/modals/AboutModal";
+import { InstallExtensionsModal } from "./components/modals/InstallExtensionsModal";
 import { applyThemeToDocument } from "./themes/themeCatalog";
 
 export default function App() {
   const loadConnections = useAppStore((s) => s.loadConnections);
   const modals = useAppStore((s) => s.modals);
+  const installExtensionsConnectionId = useAppStore(
+    (s) => s.installExtensionsConnectionId
+  );
   const zoomLevel = useAppStore((s) => s.zoomLevel);
   const zoomIn = useAppStore((s) => s.zoomIn);
   const zoomOut = useAppStore((s) => s.zoomOut);
   const resetZoom = useAppStore((s) => s.resetZoom);
+  const closeActiveModalOrTab = useAppStore((s) => s.closeActiveModalOrTab);
   const themeId = useAppStore((s) => s.themeId);
   const customThemes = useAppStore((s) => s.customThemes);
 
@@ -58,7 +64,11 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      if (e.key === "=" || e.key === "+") {
+      if (!e.shiftKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeActiveModalOrTab();
+      } else if (e.key === "=" || e.key === "+") {
         e.preventDefault();
         zoomIn();
       } else if (e.key === "-") {
@@ -69,9 +79,31 @@ export default function App() {
         resetZoom();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [zoomIn, zoomOut, resetZoom]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [zoomIn, zoomOut, resetZoom, closeActiveModalOrTab]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    listen("app://close-active", () => {
+      closeActiveModalOrTab();
+    })
+      .then((fn) => {
+        if (cancelled) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
+      })
+      .catch(() => {
+        // Ignore when running outside Tauri webview (e.g. plain browser dev)
+      });
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+    };
+  }, [closeActiveModalOrTab]);
 
   return (
     <div className="flex flex-col h-screen w-screen bg-[#1e1e1e] text-[#d4d4d4] select-none overflow-hidden">
@@ -88,6 +120,7 @@ export default function App() {
       {modals.globalSearch && <GlobalSearchModal />}
       {modals.themePicker && <ThemePickerModal />}
       {modals.about && <AboutModal />}
+      {installExtensionsConnectionId && <InstallExtensionsModal />}
     </div>
   );
 }

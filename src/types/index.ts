@@ -105,6 +105,46 @@ export interface ExtensionInfo {
   library?: string | null;
   license?: string | null;
   description?: string | null;
+  relocatable?: boolean | null;
+}
+
+export interface DatabasePropertiesInfo {
+  name: string;
+  description?: string | null;
+  dba?: string | null;
+  defaultTablespace?: string | null;
+  encoding?: string | null;
+  collate?: string | null;
+  ctype?: string | null;
+  isTemplate: boolean;
+  allowConnect: boolean;
+  connectionLimit: number;
+}
+
+export interface SchemaObjectGroup {
+  name: string;
+  tables: string[];
+  foreignTables: string[];
+  views: string[];
+  materializedViews: string[];
+  indexes: IndexInfo[];
+  functions: string[];
+  sequences: SequenceInfo[];
+  triggers: TriggerInfo[];
+  dataTypes: DataTypeInfo[];
+  aggregateFunctions: string[];
+}
+
+export interface DbSettingInfo {
+  name: string;
+  value: string;
+  category?: string | null;
+}
+
+export interface DbRoleInfo {
+  name: string;
+  isSuperuser: boolean;
+  canLogin: boolean;
 }
 
 export interface SchemaMetadata {
@@ -118,6 +158,16 @@ export interface SchemaMetadata {
   triggers: TriggerInfo[];
   dataTypes: DataTypeInfo[];
   extensions: ExtensionInfo[];
+  schemas?: SchemaObjectGroup[];
+  eventTriggers?: string[];
+  publications?: string[];
+  subscriptions?: string[];
+  tablespaces?: string[];
+  foreignDataWrappers?: string[];
+  foreignServers?: string[];
+  settings?: DbSettingInfo[];
+  roles?: DbRoleInfo[];
+  databaseProperties?: DatabasePropertiesInfo | null;
 }
 
 export interface QueryColumn {
@@ -217,9 +267,19 @@ export type TablePropSection =
   | "ddl"
   | "virtual";
 
+export type DatabasePropSection =
+  | "schemas"
+  | "eventTriggers"
+  | "publications"
+  | "subscriptions"
+  | "extensions"
+  | "storage"
+  | "systemInfo"
+  | "roles";
+
 export interface EditorTab {
   id: string;
-  type: "table" | "sql" | "extensions";
+  type: "table" | "sql" | "extensions" | "database";
   title: string;
   connectionId: string;
   tableName?: string;
@@ -227,6 +287,7 @@ export interface EditorTab {
   dirty?: boolean;
   initialSubTab?: TableSubTab;
   initialPropSection?: TablePropSection;
+  initialDbSection?: DatabasePropSection;
   highlightedIndexName?: string;
   highlightedTriggerName?: string;
   navNonce?: number;
