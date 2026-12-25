@@ -389,7 +389,16 @@ impl DatabaseAdapter for MysqlAdapter {
             let name = get_mysql_str(&r, "column_name");
             let ordinal: u64 = r.try_get("ORDINAL_POSITION").unwrap_or(0);
             let data_type = get_mysql_str(&r, "column_type");
-            let length: Option<u64> = r.try_get("CHARACTER_MAXIMUM_LENGTH").ok();
+            let length: Option<i64> = r
+                .try_get::<Option<i64>, _>("CHARACTER_MAXIMUM_LENGTH")
+                .ok()
+                .flatten()
+                .or_else(|| {
+                    r.try_get::<Option<u64>, _>("CHARACTER_MAXIMUM_LENGTH")
+                        .ok()
+                        .flatten()
+                        .map(|l| l as i64)
+                });
             let is_nullable = get_mysql_str(&r, "is_nullable");
             let default_value = get_mysql_opt_str(&r, "column_default");
             let col_key = get_mysql_str(&r, "column_key");
@@ -407,7 +416,7 @@ impl DatabaseAdapter for MysqlAdapter {
                 name,
                 ordinal: ordinal as i64,
                 data_type,
-                length: length.map(|l| l as i64),
+                length,
                 not_null: is_nullable.eq_ignore_ascii_case("NO"),
                 auto_increment: extra.to_lowercase().contains("auto_increment"),
                 default_value,
@@ -624,7 +633,7 @@ impl DatabaseAdapter for MysqlAdapter {
                 total_count: None,
             })
         } else {
-            let done = sqlx::query(trimmed)
+            let done = sqlx::raw_sql(trimmed)
                 .execute(&self.pool)
                 .await
                 .map_err(|e| format!("SQL error: {}", e))?;

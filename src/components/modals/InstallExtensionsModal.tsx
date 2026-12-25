@@ -77,15 +77,16 @@ export function InstallExtensionsModal() {
 
   if (!connectionId) return null;
 
-  const handleInstall = async () => {
-    if (!selectedName) return;
+  const handleInstall = async (nameOverride?: string) => {
+    const targetName = nameOverride ?? selectedName;
+    if (!targetName) return;
     setInstalling(true);
     setError(null);
     try {
-      await api.installExtension(connectionId, selectedName, selectedSchema);
+      await api.installExtension(connectionId, targetName, selectedSchema);
       await refreshSchema(connectionId);
       setStatusMessage(
-        `Installed extension "${selectedName}" in schema "${selectedSchema}"`
+        `Installed extension "${targetName}" in schema "${selectedSchema}"`
       );
       closeInstallExtensionsModal();
     } catch (err) {
@@ -200,7 +201,7 @@ export function InstallExtensionsModal() {
                             onClick={() => setSelectedName(ext.name)}
                             onDoubleClick={() => {
                               setSelectedName(ext.name);
-                              void handleInstall();
+                              void handleInstall(ext.name);
                             }}
                             className={`cursor-pointer border-b border-[#2a2a2a] ${
                               isSelected

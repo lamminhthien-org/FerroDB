@@ -24,9 +24,14 @@ import {
   FunctionSquare,
   Hash,
   FolderOpen,
+  Database,
 } from "lucide-react";
 import { api } from "../../api/tauri";
-import { useAppStore } from "../../store/useAppStore";
+import {
+  useAppStore,
+  getBaseConnectionId,
+  makeDbConnectionId,
+} from "../../store/useAppStore";
 import type {
   EditorTab,
   RoleDetailInfo,
@@ -109,11 +114,24 @@ function detailToForm(detail: RoleDetailInfo): RoleFormState {
 }
 
 export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
-  const { schemas, refreshSchema, closeTab, setStatusMessage } = useAppStore();
+  const { schemas, refreshSchema, switchDatabase, closeTab, setStatusMessage } =
+    useAppStore();
   const roleName = tab.roleName ?? tab.title;
+  const baseConnectionId = getBaseConnectionId(tab.connectionId);
   const schemaMeta = schemas[tab.connectionId];
-  const allRoles = schemaMeta?.roles ?? [];
-  const schemaGroups = schemaMeta?.schemas ?? [];
+  const baseSchemaMeta = schemas[baseConnectionId] ?? schemaMeta;
+  const allRoles = schemaMeta?.roles ?? baseSchemaMeta?.roles ?? [];
+  const availableDatabases =
+    schemaMeta?.databases ?? baseSchemaMeta?.databases ?? [];
+
+  const [permConnectionId, setPermConnectionId] = useState<string>(
+    tab.connectionId
+  );
+  const [switchingPermDb, setSwitchingPermDb] = useState(false);
+
+  const permSchemaMeta = schemas[permConnectionId] ?? schemaMeta;
+  const schemaGroups = permSchemaMeta?.schemas ?? [];
+  const currentPermDb = permSchemaMeta?.databaseName ?? "";
 
   const [detail, setDetail] = useState<RoleDetailInfo | null>(null);
   const [form, setForm] = useState<RoleFormState | null>(null);
@@ -329,13 +347,43 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
   };
 
   // Permissions handlers
+  const handleSelectPermDatabase = async (dbName: string) => {
+    if (!dbName || dbName === currentPermDb) return;
+    setSelectedObj(null);
+    setPermissions([]);
+    setInitialPermissions([]);
+    setPermError(null);
+    setExpandedSchemas({});
+    setExpandedCategories({});
+
+    const dbConnId = makeDbConnectionId(baseConnectionId, dbName);
+    if (schemas[dbConnId]) {
+      setPermConnectionId(dbConnId);
+      return;
+    }
+    if (schemas[baseConnectionId]?.databaseName === dbName) {
+      setPermConnectionId(baseConnectionId);
+      return;
+    }
+
+    setSwitchingPermDb(true);
+    try {
+      const ok = await switchDatabase(baseConnectionId, dbName);
+      if (ok) {
+        setPermConnectionId(dbConnId);
+      }
+    } finally {
+      setSwitchingPermDb(false);
+    }
+  };
+
   const handleSelectPermObject = async (obj: SelectedPermObject) => {
     setSelectedObj(obj);
     setPermLoading(true);
     setPermError(null);
     try {
       const entries = await api.getRolePermissions(
-        tab.connectionId,
+        permConnectionId,
         roleName,
         obj.schema,
         obj.objectName,
@@ -408,7 +456,7 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
         return;
       }
 
-      await api.updateRolePermissions(tab.connectionId, {
+      await api.updateRolePermissions(permConnectionId, {
         roleName,
         schema: selectedObj.schema,
         objectName: selectedObj.objectName,
@@ -841,7 +889,40 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
                 <div className="flex-1 min-h-0 flex overflow-hidden">
                   {/* Left Object Tree Pane */}
                   <div className="w-72 border-r border-[#3c3c3c] flex flex-col bg-[#252526]/40 shrink-0 overflow-hidden">
-                    <div className="p-2 border-b border-[#3c3c3c] shrink-0">
+                    <div className="p-2 border-b border-[#3c3c3c] space-y-1.5 shrink-0">
+                      {availableDatabases.length > 0 && (
+                        <div className="flex items-center gap-1.5">
+                          <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                          <select
+                            value={currentPermDb}
+                            disabled={switchingPermDb}
+                            onChange={(e) =>
+                              void handleSelectPermDatabase(e.target.value)
+                            }
+                            title="Select database to inspect object permissions"
+                            className="flex-1 min-w-0 h-6 px-1.5 bg-[#1e1e1e] border border-[#3c3c3c] rounded text-xs text-[#d4d4d4] focus:outline-none focus:border-[#007acc]"
+                          >
+                            {availableDatabases.map((db) => (
+                              <option key={db} value={db}>
+                                {db}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={switchingPermDb}
+                            onClick={() => void refreshSchema(permConnectionId)}
+                            title="Refresh objects in selected database"
+                            className="p-1 rounded hover:bg-[#3e3e42] text-[#cccccc] disabled:opacity-40"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                switchingPermDb ? "animate-spin" : ""
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      )}
                       <div className="relative flex items-center">
                         <Search className="w-3.5 h-3.5 text-[#858585] absolute left-2 pointer-events-none" />
                         <input
@@ -855,7 +936,12 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
                     </div>
 
                     <div className="flex-1 overflow-y-auto py-1">
-                      {schemaGroups.length === 0 ? (
+                      {switchingPermDb ? (
+                        <div className="px-3 py-4 flex items-center justify-center gap-2 text-[#858585]">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Loading database objects...</span>
+                        </div>
+                      ) : schemaGroups.length === 0 ? (
                         <div className="px-3 py-4 text-[#858585] text-center">
                           No schemas available.
                         </div>
@@ -985,35 +1071,41 @@ export function RolePropertiesTab({ tab }: RolePropertiesTabProps) {
                                           </span>
                                         </button>
 
-                                        {catOpen && cat.items.length > 0 && (
+                                        {catOpen && (
                                           <div className="pl-5">
-                                            {cat.items.map((itemName) => {
-                                              const isSelected =
-                                                selectedObj?.schema === sg.name &&
-                                                selectedObj?.objectName === itemName &&
-                                                selectedObj?.objectType === cat.objectType;
-                                              return (
-                                                <button
-                                                  key={itemName}
-                                                  type="button"
-                                                  onClick={() =>
-                                                    void handleSelectPermObject({
-                                                      schema: sg.name,
-                                                      objectName: itemName,
-                                                      objectType: cat.objectType,
-                                                    })
-                                                  }
-                                                  className={`w-full flex items-center gap-1.5 px-2 py-1 text-left rounded-sm ${
-                                                    isSelected
-                                                      ? "bg-[#094771] text-white"
-                                                      : "hover:bg-[#2a2d2e] text-[#d4d4d4]"
-                                                  }`}
-                                                >
-                                                  {cat.icon}
-                                                  <span className="truncate">{itemName}</span>
-                                                </button>
-                                              );
-                                            })}
+                                            {cat.items.length === 0 ? (
+                                              <div className="px-2 py-1 text-[11px] text-[#7a7a7a] italic">
+                                                No {cat.label.toLowerCase()}
+                                              </div>
+                                            ) : (
+                                              cat.items.map((itemName) => {
+                                                const isSelected =
+                                                  selectedObj?.schema === sg.name &&
+                                                  selectedObj?.objectName === itemName &&
+                                                  selectedObj?.objectType === cat.objectType;
+                                                return (
+                                                  <button
+                                                    key={itemName}
+                                                    type="button"
+                                                    onClick={() =>
+                                                      void handleSelectPermObject({
+                                                        schema: sg.name,
+                                                        objectName: itemName,
+                                                        objectType: cat.objectType,
+                                                      })
+                                                    }
+                                                    className={`w-full flex items-center gap-1.5 px-2 py-1 text-left rounded-sm ${
+                                                      isSelected
+                                                        ? "bg-[#094771] text-white"
+                                                        : "hover:bg-[#2a2d2e] text-[#d4d4d4]"
+                                                    }`}
+                                                  >
+                                                    {cat.icon}
+                                                    <span className="truncate">{itemName}</span>
+                                                  </button>
+                                                );
+                                              })
+                                            )}
                                           </div>
                                         )}
                                       </div>

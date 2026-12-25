@@ -1278,10 +1278,12 @@ impl DatabaseAdapter for PostgresAdapter {
             if req.bypass_rls { "BYPASSRLS" } else { "NOBYPASSRLS" }.to_string(),
             format!("CONNECTION LIMIT {}", req.conn_limit),
         ];
-        if let Some(ref vu) = req.valid_until {
-            let trimmed = vu.trim();
-            if !trimmed.is_empty() {
+        match req.valid_until.as_deref().map(str::trim) {
+            Some(trimmed) if !trimmed.is_empty() => {
                 clauses.push(format!("VALID UNTIL '{}'", trimmed.replace('\'', "''")));
+            }
+            _ => {
+                clauses.push("VALID UNTIL 'infinity'".to_string());
             }
         }
         if let Some(ref pw) = req.password {
@@ -1297,22 +1299,21 @@ impl DatabaseAdapter for PostgresAdapter {
             .map_err(|e| format!("Failed to update role '{}': {}", name, e))?;
 
         let mut statements = vec![alter_sql];
-        if let Some(ref desc) = req.description {
-            let comment_sql = if desc.trim().is_empty() {
-                format!("COMMENT ON ROLE {} IS NULL", q_name)
-            } else {
+        let comment_sql = match req.description.as_deref() {
+            Some(desc) if !desc.trim().is_empty() => {
                 format!(
                     "COMMENT ON ROLE {} IS '{}'",
                     q_name,
                     desc.replace('\'', "''")
                 )
-            };
-            sqlx::query(&comment_sql)
-                .execute(&self.pool)
-                .await
-                .map_err(|e| format!("Failed to update comment on role '{}': {}", name, e))?;
-            statements.push(comment_sql);
-        }
+            }
+            _ => format!("COMMENT ON ROLE {} IS NULL", q_name),
+        };
+        sqlx::query(&comment_sql)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to update comment on role '{}': {}", name, e))?;
+        statements.push(comment_sql);
 
         Ok(statements.join(";\n"))
     }

@@ -1,5 +1,25 @@
 # Release Notes
 
+## v0.1.6 (2026-12-25)
+
+### Features & Improvements
+- **PostgreSQL Role Permissions Multi-Database Selector**:
+  - Added a database selector in the **Role Properties → Permissions** tab so permissions can be inspected and granted/revoked across any database on the server without leaving the role editor.
+- **PostgreSQL Role Expiration & Description Clearing**:
+  - Clearing `Valid Until` in **Role Properties → Settings** now resets role expiration to `VALID UNTIL 'infinity'`, and clearing a role's description now issues `COMMENT ON ROLE ... IS NULL`.
+- **Install Extensions Modal**:
+  - Added double-click to install support in the **Install Extensions** modal.
+
+### Bug Fixes
+- **MySQL DDL Execution (`ER_UNSUPPORTED_PS` / 1295)**:
+  - Switched non-SELECT statements in `MysqlAdapter::execute_sql` from the binary prepared statement protocol (`sqlx::query`) to the text protocol (`sqlx::raw_sql`) so DDL statements such as `CREATE TRIGGER` and `DROP TRIGGER` execute reliably.
+- **MySQL 8.4 Column Max Length Introspection**:
+  - Fixed `MysqlAdapter::get_table_metadata` decoding `CHARACTER_MAXIMUM_LENGTH` as nullable signed `i64` (with `u64` fallback) so column lengths are accurately populated on MySQL 8.4.
+
+### Testing
+- Added Vitest + React Testing Library UI E2E test suites covering connection wizard, sidebar, modals, SQL editor, data grid, table/database/role properties, and extension installation (21 UI tests).
+- Added comprehensive live Docker MySQL E2E tests (`e2e_mysql_features.rs`) and PostgreSQL feature E2E tests (`e2e_postgres_features.rs`) covering connections, schema/database listing, table metadata/DDL, SQL execution, and data grid CRUD.
+
 ## v0.1.5 (2026-12-25)
 
 ### Features & Improvements
