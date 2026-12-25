@@ -1,5 +1,16 @@
 # Release Notes
 
+## v0.1.5 (2026-12-25)
+
+### Features & Improvements
+- **Multi-Database Browsing & Switching ("Show All Databases")**:
+  - Added server-wide database discovery for PostgreSQL/Redshift (`pg_database`, supporting both `Show all databases` and `Show template databases` options) and MySQL (`INFORMATION_SCHEMA.SCHEMATA`).
+  - Added a `switch_database` backend command and database-scoped connection handles so multiple databases under a single server connection can be connected and explored side by side.
+  - Updated the left sidebar to display a **Databases** tree when `Show all databases` is enabled, allowing one-click connection and expansion of any database's schemas and tables.
+  - Updated toolbar, status bar, and disconnect/delete flows to cleanly handle database-scoped connections.
+- **Data Grid Inline Editing**:
+  - Extracted inline cell editing into an isolated `EditableCellInput` component with local draft state and commit guards (`Enter`, `Escape`, `blur`) for smoother typing and fewer grid re-renders.
+
 ## v0.1.4 (2026-12-25)
 
 ### Features & Improvements

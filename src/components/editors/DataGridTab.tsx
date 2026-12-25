@@ -19,6 +19,7 @@ import {
   Grid,
   KeyRound,
   Link2,
+  Loader2,
   PanelRight,
   Play,
   Plus,
@@ -41,6 +42,57 @@ import type {
 
 type CellVal = string | number | boolean | null;
 type ViewMode = "grid" | "text" | "record";
+
+interface EditableCellInputProps {
+  initialValue: string;
+  onCommit: (value: string) => void;
+  onCancel: () => void;
+}
+
+const EditableCellInput: React.FC<EditableCellInputProps> = ({
+  initialValue,
+  onCommit,
+  onCancel,
+}) => {
+  const [draft, setDraft] = useState(initialValue);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const finishedRef = useRef(false);
+
+  useEffect(() => {
+    if (inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, []);
+
+  return (
+    <input
+      ref={inputRef}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (!finishedRef.current) {
+          finishedRef.current = true;
+          onCommit(draft);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          if (!finishedRef.current) {
+            finishedRef.current = true;
+            onCommit(draft);
+          }
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          finishedRef.current = true;
+          onCancel();
+        }
+      }}
+      className="w-full h-full px-1.5 py-0.5 bg-[#1e1f22] text-[#dfe1e5] border border-[#3574f0] outline-none font-mono text-xs"
+    />
+  );
+};
 
 interface DataGridTabProps {
   connectionId: string;
@@ -257,7 +309,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [editingCell, setEditingCell] = useState<{ rowIndex: number; colIndex: number } | null>(
     null
   );
-  const [editDraft, setEditDraft] = useState("");
 
   // Pending edits
   const [editedCells, setEditedCells] = useState<Record<string, CellVal>>({});
@@ -301,7 +352,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
 
-  const editInputRef = useRef<HTMLInputElement>(null);
   const whereInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const loadingMoreRef = useRef(false);
@@ -412,13 +462,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
     window.addEventListener("click", closeAll);
     return () => window.removeEventListener("click", closeAll);
   }, []);
-
-  useEffect(() => {
-    if (editingCell && editInputRef.current) {
-      editInputRef.current.focus();
-      editInputRef.current.select();
-    }
-  }, [editingCell]);
 
   // Merge columns with metadata PK/FK info
   const columns: QueryColumn[] = useMemo(() => {
@@ -561,41 +604,40 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
     setEditingCell(null);
   };
 
-  const commitEdit = () => {
-    if (!editingCell) return;
-    const { rowIndex, colIndex } = editingCell;
-    const col = columns[colIndex];
-    if (!col) {
-      setEditingCell(null);
-      return;
-    }
-    const parsed: CellVal = editDraft === "" ? null : editDraft;
-    if (rowIndex >= baseRows.length) {
-      const insIdx = rowIndex - baseRows.length;
-      setInsertedRows((prev) =>
-        prev.map((r, i) => (i === insIdx ? { ...r, [col.name]: parsed } : r))
-      );
-    } else {
-      const orig = baseRows[rowIndex]?.[colIndex] ?? null;
-      const key = `${rowIndex}:${col.name}`;
-      if (String(orig ?? "") === String(parsed ?? "")) {
-        setEditedCells((prev) => {
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
-      } else {
-        setEditedCells((prev) => ({ ...prev, [key]: parsed }));
+  const commitEdit = useCallback(
+    (rowIndex: number, colIndex: number, draftValue: string) => {
+      const col = columns[colIndex];
+      if (!col) {
+        setEditingCell(null);
+        return;
       }
-    }
-    setEditingCell(null);
-  };
+      const parsed: CellVal = draftValue === "" ? null : draftValue;
+      if (rowIndex >= baseRows.length) {
+        const insIdx = rowIndex - baseRows.length;
+        setInsertedRows((prev) =>
+          prev.map((r, i) => (i === insIdx ? { ...r, [col.name]: parsed } : r))
+        );
+      } else {
+        const orig = baseRows[rowIndex]?.[colIndex] ?? null;
+        const key = `${rowIndex}:${col.name}`;
+        if (String(orig ?? "") === String(parsed ?? "")) {
+          setEditedCells((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+        } else {
+          setEditedCells((prev) => ({ ...prev, [key]: parsed }));
+        }
+      }
+      setEditingCell(null);
+    },
+    [columns, baseRows]
+  );
 
-  const startEditing = (rowIndex: number, colIndex: number) => {
-    const val = getCellValue(rowIndex, colIndex);
+  const startEditing = useCallback((rowIndex: number, colIndex: number) => {
     setEditingCell({ rowIndex, colIndex });
-    setEditDraft(val === null || val === undefined ? "" : String(val));
-  };
+  }, []);
 
   const handleRowSelect = useCallback(
     (
@@ -850,16 +892,10 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
 
           if (isEditing) {
             return (
-              <input
-                ref={editInputRef}
-                value={editDraft}
-                onChange={(e) => setEditDraft(e.target.value)}
-                onBlur={commitEdit}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") commitEdit();
-                  if (e.key === "Escape") setEditingCell(null);
-                }}
-                className="w-full h-full px-1.5 py-0.5 bg-[#1e1f22] text-[#dfe1e5] border border-[#3574f0] outline-none font-mono text-xs"
+              <EditableCellInput
+                initialValue={val === null || val === undefined ? "" : String(val)}
+                onCommit={(nextVal) => commitEdit(rowIndex, colIndex, nextVal)}
+                onCancel={() => setEditingCell(null)}
               />
             );
           }
@@ -903,12 +939,13 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
     selectedCell,
     selectedRows,
     editingCell,
-    editDraft,
     editedCells,
     baseRows.length,
     deletedRowIndices,
     getCellValue,
     handleRowSelect,
+    commitEdit,
+    startEditing,
   ]);
 
   const table = useReactTable({
@@ -1254,16 +1291,26 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
         </div>
 
         {/* Center Data View */}
-        <div
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
-          className="flex-1 min-w-0 overflow-auto bg-[#1e1f22]"
-        >
+        <div className="relative flex-1 min-w-0 flex flex-col overflow-hidden">
+          {loadingMore && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+              <div className="flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#2b2d30]/95 border border-[#393b40] shadow-lg text-xs text-[#dfe1e5]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6cb6ff]" />
+                <span>Loading more records...</span>
+              </div>
+            </div>
+          )}
+          <div
+            ref={scrollContainerRef}
+            onScroll={handleScroll}
+            className="flex-1 min-w-0 overflow-auto bg-[#1e1f22]"
+          >
           {loading && !result ? (
             <div className="flex items-center justify-center h-full text-xs text-[#8c919b]">
               Loading data...
             </div>
           ) : viewMode === "grid" ? (
+            <>
             <table className="w-full border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-[#2b2d30]">
                 {table.getHeaderGroups().map((hg) => (
@@ -1351,33 +1398,25 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                     </td>
                   </tr>
                 )}
-                {loadingMore && (
-                  <tr>
-                    <td
-                      colSpan={columns.length + 1}
-                      className="px-4 py-2 text-center text-[11px] text-[#8c919b]"
-                    >
-                      Loading more records...
-                    </td>
-                  </tr>
-                )}
-                {!loadingMore && result?.hasMore && (
-                  <tr>
-                    <td
-                      colSpan={columns.length + 1}
-                      className="px-4 py-2 text-center"
-                    >
-                      <button
-                        onClick={loadMore}
-                        className="px-3 py-1 rounded text-[11px] bg-[#2b2d30] border border-[#393b40] hover:bg-[#393b40] text-[#b5bac1] cursor-pointer"
-                      >
-                        Load more
-                      </button>
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
+            {loadingMore && (
+              <div className="sticky left-0 px-4 py-2 flex items-center justify-center gap-2 text-[11px] text-[#8c919b]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#6cb6ff]" />
+                <span>Loading more records...</span>
+              </div>
+            )}
+            {!loadingMore && result?.hasMore && (
+              <div className="sticky left-0 px-4 py-2 flex items-center justify-center">
+                <button
+                  onClick={loadMore}
+                  className="px-3 py-1 rounded text-[11px] bg-[#2b2d30] border border-[#393b40] hover:bg-[#393b40] text-[#b5bac1] cursor-pointer"
+                >
+                  Load more
+                </button>
+              </div>
+            )}
+            </>
           ) : viewMode === "text" ? (
             <pre className="p-3 font-mono text-xs text-[#dfe1e5] select-text whitespace-pre">
               {asciiTable || "No rows returned"}
@@ -1509,6 +1548,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               </div>
             </div>
           )}
+          </div>
         </div>
 
         {/* Right Value Side Panel */}

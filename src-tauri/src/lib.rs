@@ -98,6 +98,7 @@ pub fn run() {
             commands::test_connection,
             commands::connect_db,
             commands::disconnect_db,
+            commands::switch_database,
             commands::get_schema_metadata,
             commands::get_table_metadata,
             commands::query_table_data,

@@ -79,8 +79,9 @@ interface AppState {
   openCreateEventTriggerModal: (connectionId: string) => void;
   closeCreateEventTriggerModal: () => void;
   setActiveConnectionId: (id: string | null) => void;
-  connect: (connectionId: string) => Promise<void>;
+  connect: (connectionId: string) => Promise<boolean>;
   disconnect: (connectionId: string) => Promise<void>;
+  switchDatabase: (connectionId: string, database: string) => Promise<boolean>;
   deleteConnection: (connectionId: string) => Promise<void>;
   refreshSchema: (connectionId: string) => Promise<void>;
   loadTableMetadata: (
@@ -226,6 +227,14 @@ function loadInitialZoom(): number {
   return 1;
 }
 
+export const makeDbConnectionId = (connectionId: string, database: string) =>
+  `${connectionId}::${database}`;
+
+export const getBaseConnectionId = (connectionId: string) => {
+  const idx = connectionId.indexOf("::");
+  return idx === -1 ? connectionId : connectionId.slice(0, idx);
+};
+
 export const useAppStore = create<AppState>((set, get) => ({
   connections: [],
   folders: loadInitialFolders(),
@@ -264,7 +273,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((state) => {
         const nextActive =
           state.activeConnectionId &&
-          list.some((c) => c.id === state.activeConnectionId)
+          list.some((c) => c.id === getBaseConnectionId(state.activeConnectionId!))
             ? state.activeConnectionId
             : list[0]?.id ?? null;
         const nextReadOnly = { ...state.readOnlyMap };
@@ -467,31 +476,79 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   connect: async (connectionId) => {
     const state = get();
-    if (state.connectingIds.includes(connectionId)) return;
+    if (state.connectingIds.includes(connectionId)) return false;
     set({
       connectingIds: [...state.connectingIds, connectionId],
       statusMessage: "Connecting...",
     });
     try {
       const schema = await api.connectDb(connectionId);
-      set((s) => ({
-        connectedIds: s.connectedIds.includes(connectionId)
-          ? s.connectedIds
-          : [...s.connectedIds, connectionId],
-        connectingIds: s.connectingIds.filter((id) => id !== connectionId),
-        activeConnectionId: connectionId,
-        schemas: { ...s.schemas, [connectionId]: schema },
-        transactionModes: {
+      const dbConnId = schema.databaseName
+        ? makeDbConnectionId(connectionId, schema.databaseName)
+        : null;
+      set((s) => {
+        const nextConnected = [...s.connectedIds];
+        if (!nextConnected.includes(connectionId)) nextConnected.push(connectionId);
+        if (dbConnId && !nextConnected.includes(dbConnId)) nextConnected.push(dbConnId);
+        const nextSchemas = { ...s.schemas, [connectionId]: schema };
+        if (dbConnId) nextSchemas[dbConnId] = schema;
+        const nextTxModes = {
           ...s.transactionModes,
           [connectionId]: s.transactionModes[connectionId] ?? "auto",
-        },
-        statusMessage: `Connected to ${schema.databaseName}`,
-      }));
+        };
+        if (dbConnId) {
+          nextTxModes[dbConnId] = s.transactionModes[dbConnId] ?? "auto";
+        }
+        return {
+          connectedIds: nextConnected,
+          connectingIds: s.connectingIds.filter((id) => id !== connectionId),
+          activeConnectionId: dbConnId ?? connectionId,
+          schemas: nextSchemas,
+          transactionModes: nextTxModes,
+          statusMessage: `Connected to ${schema.databaseName}`,
+        };
+      });
+      return true;
     } catch (err) {
       set((s) => ({
         connectingIds: s.connectingIds.filter((id) => id !== connectionId),
         statusMessage: `Connection failed: ${String(err)}`,
       }));
+      return false;
+    }
+  },
+
+  switchDatabase: async (connectionId, database) => {
+    const state = get();
+    const baseId = getBaseConnectionId(connectionId);
+    const dbConnId = makeDbConnectionId(baseId, database);
+    if (state.connectingIds.includes(dbConnId)) return false;
+    set({
+      connectingIds: [...state.connectingIds, dbConnId],
+      statusMessage: `Connecting to database "${database}"...`,
+    });
+    try {
+      const schema = await api.switchDatabase(baseId, database);
+      set((s) => ({
+        connectedIds: s.connectedIds.includes(dbConnId)
+          ? s.connectedIds
+          : [...s.connectedIds, dbConnId],
+        connectingIds: s.connectingIds.filter((id) => id !== dbConnId),
+        activeConnectionId: dbConnId,
+        schemas: { ...s.schemas, [dbConnId]: schema },
+        transactionModes: {
+          ...s.transactionModes,
+          [dbConnId]: s.transactionModes[dbConnId] ?? "auto",
+        },
+        statusMessage: `Connected to database "${schema.databaseName}"`,
+      }));
+      return true;
+    } catch (err) {
+      set((s) => ({
+        connectingIds: s.connectingIds.filter((id) => id !== dbConnId),
+        statusMessage: `Failed to connect to database "${database}": ${String(err)}`,
+      }));
+      return false;
     }
   },
 
@@ -499,10 +556,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       await api.disconnectDb(connectionId);
       set((s) => {
-        const nextSchemas = { ...s.schemas };
-        delete nextSchemas[connectionId];
+        const isScoped = connectionId.includes("::");
+        const prefix = `${connectionId}::`;
+        const matches = (id: string) =>
+          isScoped ? id === connectionId : id === connectionId || id.startsWith(prefix);
+        const nextSchemas: Record<string, SchemaMetadata> = {};
+        for (const [k, v] of Object.entries(s.schemas)) {
+          if (!matches(k)) nextSchemas[k] = v;
+        }
         return {
-          connectedIds: s.connectedIds.filter((id) => id !== connectionId),
+          connectedIds: s.connectedIds.filter((id) => !matches(id)),
           schemas: nextSchemas,
           statusMessage: "Disconnected",
         };
@@ -520,23 +583,27 @@ export const useAppStore = create<AppState>((set, get) => ({
       await api.deleteConnection(connectionId);
       set((s) => {
         const connections = s.connections.filter((c) => c.id !== connectionId);
+        const prefix = `${connectionId}::`;
+        const matches = (id: string) => id === connectionId || id.startsWith(prefix);
         const removedTabIds = s.tabs
-          .filter((t) => t.connectionId === connectionId)
+          .filter((t) => matches(t.connectionId))
           .map((t) => t.id);
-        const tabs = s.tabs.filter((t) => t.connectionId !== connectionId);
+        const tabs = s.tabs.filter((t) => !matches(t.connectionId));
         let nextLayout = s.layout;
         for (const tabId of removedTabIds) {
           nextLayout = removeTabFromLayout(nextLayout, tabId, true);
         }
         const nextActivePaneId =
           findLeaf(nextLayout, s.activePaneId)?.id ?? getFirstLeaf(nextLayout).id;
-        const nextSchemas = { ...s.schemas };
-        delete nextSchemas[connectionId];
+        const nextSchemas: Record<string, SchemaMetadata> = {};
+        for (const [k, v] of Object.entries(s.schemas)) {
+          if (!matches(k)) nextSchemas[k] = v;
+        }
         return {
           connections,
-          connectedIds: s.connectedIds.filter((id) => id !== connectionId),
+          connectedIds: s.connectedIds.filter((id) => !matches(id)),
           activeConnectionId:
-            s.activeConnectionId === connectionId
+            s.activeConnectionId && matches(s.activeConnectionId)
               ? connections[0]?.id ?? null
               : s.activeConnectionId,
           schemas: nextSchemas,
@@ -673,7 +740,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openExtensionsTab: (connectionId, paneId) => {
     const id = `extensions:${connectionId}`;
-    const conn = get().connections.find((c) => c.id === connectionId);
+    const conn = get().connections.find((c) => c.id === getBaseConnectionId(connectionId));
     set((s) => {
       const existing = s.tabs.find((t) => t.id === id);
       if (existing) {
@@ -710,7 +777,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openDatabaseTab: (connectionId, initialDbSection = "extensions", paneId) => {
     const id = `database:${connectionId}`;
-    const conn = get().connections.find((c) => c.id === connectionId);
+    const conn = get().connections.find((c) => c.id === getBaseConnectionId(connectionId));
     const dbName =
       get().schemas[connectionId]?.databaseName ?? conn?.database ?? connectionId;
     set((s) => {

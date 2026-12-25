@@ -13,6 +13,7 @@ use std::time::Instant;
 pub struct MysqlAdapter {
     pool: MySqlPool,
     database: String,
+    show_all_databases: bool,
 }
 
 impl MysqlAdapter {
@@ -39,9 +40,16 @@ impl MysqlAdapter {
             .await
             .map_err(|e| format!("MySQL connection failed: {}", e))?;
 
+        let show_all_databases = config
+            .advanced
+            .as_ref()
+            .and_then(|a| a.show_all_databases)
+            .unwrap_or(false);
+
         Ok(Self {
             pool,
             database: database.to_string(),
+            show_all_databases,
         })
     }
 }
@@ -241,6 +249,28 @@ impl DatabaseAdapter for MysqlAdapter {
 
         let extensions = self.list_extensions().await.unwrap_or_default();
 
+        let mut databases: Vec<String> = Vec::new();
+        if self.show_all_databases {
+            if let Ok(rows) = sqlx::query(
+                "SELECT CAST(SCHEMA_NAME AS CHAR) AS schema_name
+                 FROM INFORMATION_SCHEMA.SCHEMATA
+                 ORDER BY CASE WHEN SCHEMA_NAME = DATABASE() THEN 0 ELSE 1 END, SCHEMA_NAME",
+            )
+            .fetch_all(&self.pool)
+            .await
+            {
+                for r in rows {
+                    let name = get_mysql_str(&r, "schema_name");
+                    if !name.is_empty() {
+                        databases.push(name);
+                    }
+                }
+            }
+        }
+        if databases.is_empty() && !self.database.is_empty() {
+            databases.push(self.database.clone());
+        }
+
         Ok(SchemaMetadata {
             connection_id: connection_id.to_string(),
             engine: DbEngine::Mysql,
@@ -262,6 +292,7 @@ impl DatabaseAdapter for MysqlAdapter {
             settings: Vec::new(),
             roles: Vec::new(),
             database_properties: None,
+            databases,
         })
     }
 

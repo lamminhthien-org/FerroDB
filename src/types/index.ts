@@ -225,6 +225,7 @@ export interface SchemaMetadata {
   connectionId: string;
   engine: DbEngine;
   databaseName: string;
+  databases?: string[];
   tables: string[];
   views: string[];
   indexes: IndexInfo[];

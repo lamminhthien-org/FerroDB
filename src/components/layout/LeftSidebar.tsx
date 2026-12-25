@@ -38,7 +38,7 @@ import {
   Braces,
   FileSpreadsheet,
 } from "lucide-react";
-import { useAppStore } from "../../store/useAppStore";
+import { useAppStore, makeDbConnectionId, getBaseConnectionId } from "../../store/useAppStore";
 import type {
   ConnectionConfig,
   ColumnInfo,
@@ -109,6 +109,7 @@ export function LeftSidebar() {
     setActiveConnectionId,
     connect,
     disconnect,
+    switchDatabase,
     deleteConnection,
     refreshSchema,
     loadTableMetadata,
@@ -254,14 +255,17 @@ export function LeftSidebar() {
     const isExpanded = Boolean(expanded[key]);
     setActiveConnectionId(conn.id);
     if (!isExpanded && !connectedIds.includes(conn.id)) {
-      await connect(conn.id);
-      setExpanded((prev) => ({
-        ...prev,
-        [key]: true,
-        [`${conn.id}:tables`]: true,
-        [`${conn.id}:schemas`]: true,
-        [`${conn.id}:schema:public`]: true,
-      }));
+      const ok = await connect(conn.id);
+      if (ok) {
+        setExpanded((prev) => ({
+          ...prev,
+          [key]: true,
+          [`${conn.id}:databases`]: true,
+          [`${conn.id}:tables`]: true,
+          [`${conn.id}:schemas`]: true,
+          [`${conn.id}:schema:public`]: true,
+        }));
+      }
     } else {
       toggle(key);
     }
@@ -1145,7 +1149,9 @@ export function LeftSidebar() {
     const isOpen = Boolean(expanded[connKey]);
     const isConnected = connectedIds.includes(conn.id);
     const isConnecting = connectingIds.includes(conn.id);
-    const isActive = activeConnectionId === conn.id;
+    const isActive = activeConnectionId
+      ? getBaseConnectionId(activeConnectionId) === conn.id
+      : false;
     const schema = schemas[conn.id];
     const hasPostgresSchemas =
       (conn.engine === "postgres" || conn.engine === "redshift") &&
@@ -1210,9 +1216,104 @@ export function LeftSidebar() {
 
         {isOpen && isConnected && schema && (
           <div className={isRoot ? "pl-2" : "pl-4"}>
-            {hasPostgresSchemas
-              ? renderPostgresTree(conn, schema)
-              : renderFlatTree(conn, schema)}
+            {conn.advanced?.showAllDatabases &&
+            conn.engine !== "sqlite" &&
+            Array.isArray(schema.databases) &&
+            schema.databases.length > 0 ? (
+              <TreeBranch
+                label="Databases"
+                count={schema.databases.length}
+                icon={<Database className="w-3.5 h-3.5 text-sky-400" />}
+                isOpen={Boolean(expanded[`${conn.id}:databases`] ?? true)}
+                onToggle={() => toggle(`${conn.id}:databases`)}
+              >
+                {schema.databases.map((dbName) => {
+                  const dbConnId = makeDbConnectionId(conn.id, dbName);
+                  const dbSchema = schemas[dbConnId];
+                  const isDbConnected = connectedIds.includes(dbConnId) && Boolean(dbSchema);
+                  const isDbConnecting = connectingIds.includes(dbConnId);
+                  const isActiveDb = activeConnectionId === dbConnId;
+                  const dbKey = `${conn.id}:db:${dbName}`;
+                  const dbOpen =
+                    isDbConnected &&
+                    Boolean(expanded[dbKey] ?? (dbName === schema.databaseName));
+                  const handleSelectDb = async () => {
+                    if (isDbConnected) {
+                      setActiveConnectionId(dbConnId);
+                      toggle(dbKey);
+                    } else {
+                      const ok = await switchDatabase(conn.id, dbName);
+                      if (ok) {
+                        setExpanded((prev) => ({
+                          ...prev,
+                          [dbKey]: true,
+                          [`${dbConnId}:schemas`]: true,
+                          [`${dbConnId}:tables`]: true,
+                          [`${dbConnId}:schema:public`]: true,
+                        }));
+                      }
+                    }
+                  };
+                  const scopedConn: ConnectionConfig = {
+                    ...conn,
+                    id: dbConnId,
+                    database: dbName,
+                  };
+                  return (
+                    <div key={dbName}>
+                      <div
+                        onClick={() => void handleSelectDb()}
+                        title={
+                          isDbConnected
+                            ? `${dbName} (connected)`
+                            : `Click to connect to database "${dbName}"`
+                        }
+                        className={`flex items-center gap-1.5 pl-7 pr-2 py-0.5 cursor-pointer ${
+                          isActiveDb
+                            ? "text-white font-medium bg-[#37373d]/60 hover:bg-[#2a2d2e]"
+                            : isDbConnected
+                              ? "text-white hover:bg-[#2a2d2e]"
+                              : "text-[#b0b0b0] hover:bg-[#2a2d2e] hover:text-white"
+                        }`}
+                      >
+                        {dbOpen ? (
+                          <ChevronDown className="w-3 h-3 text-[#858585] shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-3 h-3 text-[#858585] shrink-0" />
+                        )}
+                        <div className="relative shrink-0">
+                          <Database
+                            className={`w-3.5 h-3.5 ${
+                              isDbConnected
+                                ? getEngineColor(conn.engine)
+                                : "text-[#7a7a7a]"
+                            }`}
+                          />
+                          {isDbConnected && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 absolute -right-0.5 -bottom-0.5 ring-1 ring-[#252526]" />
+                          )}
+                        </div>
+                        <span className="truncate flex-1">
+                          {dbName}
+                          {isDbConnecting ? " (connecting...)" : ""}
+                        </span>
+                      </div>
+                      {dbOpen && dbSchema && (
+                        <div className="pl-3">
+                          {hasPostgresSchemas
+                            ? renderPostgresTree(scopedConn, dbSchema)
+                            : renderFlatTree(scopedConn, dbSchema)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </TreeBranch>
+            ) : hasPostgresSchemas ? (
+              renderPostgresTree(conn, schema)
+            ) : (
+              renderFlatTree(conn, schema)
+            )}
           </div>
         )}
       </div>

@@ -24,7 +24,7 @@ import {
   Network,
   Info,
 } from "lucide-react";
-import { useAppStore } from "../../store/useAppStore";
+import { useAppStore, getBaseConnectionId } from "../../store/useAppStore";
 import { api } from "../../api/tauri";
 import type { TransactionMode } from "../../types";
 
@@ -75,7 +75,10 @@ export function TopToolbar() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
 
-  const activeConn = connections.find((c) => c.id === activeConnectionId) ?? null;
+  const baseActiveId = activeConnectionId
+    ? getBaseConnectionId(activeConnectionId)
+    : null;
+  const activeConn = connections.find((c) => c.id === baseActiveId) ?? null;
   const isConnected = activeConnectionId ? connectedIds.includes(activeConnectionId) : false;
   const isConnecting = activeConnectionId ? connectingIds.includes(activeConnectionId) : false;
   const txMode: TransactionMode = activeConnectionId
@@ -429,7 +432,7 @@ export function TopToolbar() {
       <div className="flex items-center gap-1.5">
         <span className="text-[11px] text-[#969696] hidden md:inline">Active:</span>
         <select
-          value={activeConnectionId ?? ""}
+          value={baseActiveId ?? ""}
           onChange={(e) => setActiveConnectionId(e.target.value || null)}
           className="h-6 max-w-[200px] bg-[#1e1e1e] border border-[#3c3c3c] rounded px-2 text-xs text-[#d4d4d4] focus:outline-none focus:border-[#007acc]"
         >

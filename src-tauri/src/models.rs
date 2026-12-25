@@ -249,6 +249,8 @@ pub struct SchemaMetadata {
     pub roles: Vec<DbRoleInfo>,
     #[serde(default)]
     pub database_properties: Option<DatabasePropertiesInfo>,
+    #[serde(default)]
+    pub databases: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

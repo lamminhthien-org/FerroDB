@@ -8,6 +8,7 @@ use crate::models::{
 };
 use crate::storage;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Instant;
 use tauri::State;
 use uuid::Uuid;
@@ -60,8 +61,22 @@ pub async fn delete_connection(
     state: State<'_, AppState>,
     connection_id: String,
 ) -> Result<(), String> {
-    if let Some(adapter) = state.active_connections.write().await.remove(&connection_id) {
-        adapter.close().await;
+    let prefix = format!("{}::", connection_id);
+    let removed: Vec<Arc<dyn crate::db::DatabaseAdapter>> = {
+        let mut map = state.active_connections.write().await;
+        let keys: Vec<String> = map
+            .keys()
+            .filter(|k| *k == &connection_id || k.starts_with(&prefix))
+            .cloned()
+            .collect();
+        keys.into_iter().filter_map(|k| map.remove(&k)).collect()
+    };
+    let mut closed_ptrs = std::collections::HashSet::new();
+    for adapter in removed {
+        let ptr = Arc::as_ptr(&adapter) as *const () as usize;
+        if closed_ptrs.insert(ptr) {
+            adapter.close().await;
+        }
     }
     let _ = storage::keychain::delete_password(&connection_id);
     let mut list = storage::load_connections()?;
@@ -106,17 +121,25 @@ pub async fn connect_db(
 
     let adapter = create_adapter(&config).await?;
     let schema = adapter.get_schema_metadata(&connection_id).await?;
-    state
-        .active_connections
-        .write()
-        .await
-        .insert(connection_id.clone(), adapter);
-    state
-        .tx_modes
-        .write()
-        .await
-        .entry(connection_id)
-        .or_insert(TransactionMode::Auto);
+    let db_key = if !schema.database_name.is_empty() {
+        Some(format!("{}::{}", connection_id, schema.database_name))
+    } else {
+        None
+    };
+    {
+        let mut map = state.active_connections.write().await;
+        map.insert(connection_id.clone(), adapter.clone());
+        if let Some(ref key) = db_key {
+            map.insert(key.clone(), adapter);
+        }
+    }
+    {
+        let mut tx = state.tx_modes.write().await;
+        tx.entry(connection_id).or_insert(TransactionMode::Auto);
+        if let Some(key) = db_key {
+            tx.entry(key).or_insert(TransactionMode::Auto);
+        }
+    }
 
     Ok(schema)
 }
@@ -126,10 +149,83 @@ pub async fn disconnect_db(
     state: State<'_, AppState>,
     connection_id: String,
 ) -> Result<(), String> {
-    if let Some(adapter) = state.active_connections.write().await.remove(&connection_id) {
-        adapter.close().await;
+    let (removed, still_in_use): (Vec<Arc<dyn crate::db::DatabaseAdapter>>, Vec<usize>) = {
+        let mut map = state.active_connections.write().await;
+        let removed = if connection_id.contains("::") {
+            map.remove(&connection_id).into_iter().collect()
+        } else {
+            let prefix = format!("{}::", connection_id);
+            let keys: Vec<String> = map
+                .keys()
+                .filter(|k| *k == &connection_id || k.starts_with(&prefix))
+                .cloned()
+                .collect();
+            keys.into_iter().filter_map(|k| map.remove(&k)).collect()
+        };
+        let remaining_ptrs = map
+            .values()
+            .map(|a| Arc::as_ptr(a) as *const () as usize)
+            .collect();
+        (removed, remaining_ptrs)
+    };
+    let mut closed_ptrs: std::collections::HashSet<usize> = still_in_use.into_iter().collect();
+    for adapter in removed {
+        let ptr = Arc::as_ptr(&adapter) as *const () as usize;
+        if closed_ptrs.insert(ptr) {
+            adapter.close().await;
+        }
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn switch_database(
+    state: State<'_, AppState>,
+    connection_id: String,
+    database: String,
+) -> Result<SchemaMetadata, String> {
+    let base_id = connection_id
+        .split("::")
+        .next()
+        .unwrap_or(&connection_id)
+        .to_string();
+    let list = storage::load_connections()?;
+    let mut config = list
+        .into_iter()
+        .find(|c| c.id == base_id)
+        .ok_or_else(|| format!("Connection '{}' not found", base_id))?;
+
+    if config.password.is_none() && (config.has_password || config.save_password) {
+        config.password = storage::keychain::get_password(&base_id)?;
+    }
+
+    config.database = database.clone();
+    let db_key = format!("{}::{}", base_id, database);
+    let adapter = create_adapter(&config).await?;
+    let schema = adapter.get_schema_metadata(&db_key).await?;
+    let (prev, still_in_use) = {
+        let mut map = state.active_connections.write().await;
+        let prev = map.insert(db_key.clone(), adapter);
+        let in_use = prev.as_ref().map_or(false, |old| {
+            let old_ptr = Arc::as_ptr(old) as *const () as usize;
+            map.values()
+                .any(|a| (Arc::as_ptr(a) as *const () as usize) == old_ptr)
+        });
+        (prev, in_use)
+    };
+    state
+        .tx_modes
+        .write()
+        .await
+        .entry(db_key)
+        .or_insert(TransactionMode::Auto);
+    if let Some(old_adapter) = prev {
+        if !still_in_use {
+            old_adapter.close().await;
+        }
+    }
+
+    Ok(schema)
 }
 
 #[tauri::command]

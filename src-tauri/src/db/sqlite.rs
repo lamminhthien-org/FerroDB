@@ -409,6 +409,7 @@ impl DatabaseAdapter for SqliteAdapter {
                 settings: Vec::new(),
                 roles: Vec::new(),
                 database_properties: None,
+                databases: Vec::new(),
             })
         })
         .await

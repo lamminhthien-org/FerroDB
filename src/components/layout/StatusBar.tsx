@@ -1,5 +1,5 @@
 import { Database, Folder, Globe, Clock, ZoomIn, ZoomOut } from "lucide-react";
-import { useAppStore } from "../../store/useAppStore";
+import { useAppStore, getBaseConnectionId } from "../../store/useAppStore";
 
 export function StatusBar() {
   const {
@@ -13,8 +13,11 @@ export function StatusBar() {
     resetZoom,
   } = useAppStore();
 
+  const baseActiveId = activeConnectionId
+    ? getBaseConnectionId(activeConnectionId)
+    : null;
   const activeConn =
-    connections.find((c) => c.id === activeConnectionId) ?? null;
+    connections.find((c) => c.id === baseActiveId) ?? null;
   const isConnected = activeConnectionId
     ? connectedIds.includes(activeConnectionId)
     : false;

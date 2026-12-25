@@ -17,6 +17,8 @@ pub struct PostgresAdapter {
     pool: PgPool,
     engine: DbEngine,
     database: String,
+    show_all_databases: bool,
+    show_template_databases: bool,
 }
 
 impl PostgresAdapter {
@@ -65,10 +67,23 @@ impl PostgresAdapter {
             .await
             .map_err(|e| format!("PostgreSQL/Redshift connection failed: {}", e))?;
 
+        let show_all_databases = config
+            .advanced
+            .as_ref()
+            .and_then(|a| a.show_all_databases)
+            .unwrap_or(false);
+        let show_template_databases = config
+            .advanced
+            .as_ref()
+            .and_then(|a| a.show_template_databases)
+            .unwrap_or(false);
+
         Ok(Self {
             pool,
             engine: config.engine.clone(),
             database: database.to_string(),
+            show_all_databases,
+            show_template_databases,
         })
     }
 }
@@ -505,6 +520,32 @@ impl DatabaseAdapter for PostgresAdapter {
 
         let extensions = self.list_extensions().await.unwrap_or_default();
 
+        // 13. All databases (when show_all_databases is enabled)
+        let mut databases: Vec<String> = Vec::new();
+        if self.show_all_databases {
+            let db_sql = if self.show_template_databases {
+                "SELECT datname FROM pg_database
+                 WHERE datallowconn
+                 ORDER BY CASE WHEN datname = current_database() THEN 0 ELSE 1 END, datname"
+            } else {
+                "SELECT datname FROM pg_database
+                 WHERE datallowconn AND NOT datistemplate
+                 ORDER BY CASE WHEN datname = current_database() THEN 0 ELSE 1 END, datname"
+            };
+            if let Ok(rows) = sqlx::query(db_sql).fetch_all(&self.pool).await {
+                for r in rows {
+                    if let Ok(name) = r.try_get::<String, _>("datname") {
+                        if !name.is_empty() {
+                            databases.push(name);
+                        }
+                    }
+                }
+            }
+        }
+        if databases.is_empty() {
+            databases.push(self.database.clone());
+        }
+
         // Build ordered schemas vec & backwards-compatible top-level lists (from public or first schema)
         let schemas: Vec<SchemaObjectGroup> = schema_names
             .into_iter()
@@ -536,6 +577,7 @@ impl DatabaseAdapter for PostgresAdapter {
             settings,
             roles,
             database_properties,
+            databases,
         })
     }
 

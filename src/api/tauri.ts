@@ -33,6 +33,8 @@ export const api = {
     invoke<SchemaMetadata>("connect_db", { connectionId }),
   disconnectDb: (connectionId: string) =>
     invoke<void>("disconnect_db", { connectionId }),
+  switchDatabase: (connectionId: string, database: string) =>
+    invoke<SchemaMetadata>("switch_database", { connectionId, database }),
 
   // Metadata
   getSchemaMetadata: (connectionId: string) =>
