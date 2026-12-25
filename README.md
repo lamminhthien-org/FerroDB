@@ -25,9 +25,13 @@ A fast, lightweight, native desktop database client built with **Rust**, **Tauri
 ### ER Diagram Visualization
 ![ER Diagram](docs/screenshots/06-er-diagram.png)
 
-### PostgreSQL Extensions & MySQL Plugins Manager
-![PostgreSQL Extensions](docs/screenshots/02-postgres-extensions.png)
+### PostgreSQL Database Properties & Extensions Manager
+![PostgreSQL Database Properties](docs/screenshots/14-postgres-database-properties.png)
+![Install PostgreSQL Extensions](docs/screenshots/15-postgres-install-extensions.png)
 ![MySQL Plugins](docs/screenshots/07-mysql-extensions.png)
+
+### Edit Saved Connections
+![Edit Connection](docs/screenshots/16-edit-connection.png)
 
 ### View Properties & Table Triggers
 ![View Properties](docs/screenshots/03b-postgres-view-properties.png)
