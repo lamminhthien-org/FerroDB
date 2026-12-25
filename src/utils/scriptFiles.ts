@@ -112,6 +112,35 @@ export async function pickOpenSqlFile(): Promise<{
   }
 }
 
+export async function pickScriptFilesToImport(): Promise<
+  Array<{ filePath: string; fileName: string }>
+> {
+  try {
+    const selected = await openDialog({
+      multiple: true,
+      title: "Import SQL Script to Bookmarks",
+      filters: [
+        { name: "SQL Scripts", extensions: ["sql"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    });
+    if (!selected) return [];
+    const paths = Array.isArray(selected) ? selected : [selected];
+    return paths
+      .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      .map((filePath) => ({
+        filePath,
+        fileName: getBaseFileName(filePath),
+      }));
+  } catch (err) {
+    if (!isTauriRuntime()) {
+      const picked = await openBrowserFilePicker();
+      return picked ? [{ filePath: picked.filePath, fileName: picked.fileName }] : [];
+    }
+    throw err;
+  }
+}
+
 export async function pickSaveAsSqlFile(
   defaultFileName: string,
   content: string

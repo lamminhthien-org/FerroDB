@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { buildDefaultScriptFileName } from "../utils/scriptFiles";
 import { useAppStore } from "../store/useAppStore";
@@ -38,6 +38,7 @@ const mockReadScriptFile = vi.fn();
 const mockListScriptBookmarks = vi.fn();
 const mockSaveScriptBookmark = vi.fn();
 const mockDeleteScriptBookmark = vi.fn();
+const mockRevealInFileManager = vi.fn();
 const mockGetSchemaMetadata = vi.fn();
 const mockQueryTableData = vi.fn();
 
@@ -52,6 +53,7 @@ vi.mock("../api/tauri", () => ({
     listScriptBookmarks: (...args: unknown[]) => mockListScriptBookmarks(...args),
     saveScriptBookmark: (...args: unknown[]) => mockSaveScriptBookmark(...args),
     deleteScriptBookmark: (...args: unknown[]) => mockDeleteScriptBookmark(...args),
+    revealInFileManager: (...args: unknown[]) => mockRevealInFileManager(...args),
   },
 }));
 
@@ -111,6 +113,7 @@ describe("SQL script tmp files, save/save-as/open, and Scripts tree bookmarks", 
       createdAt: bm.createdAt || "2026-12-25T14:54:41.000Z",
     }));
     mockDeleteScriptBookmark.mockResolvedValue(undefined);
+    mockRevealInFileManager.mockResolvedValue(undefined);
 
     useAppStore.setState({
       connections: [sampleConn],
@@ -296,6 +299,63 @@ describe("SQL script tmp files, save/save-as/open, and Scripts tree bookmarks", 
       expect(tab).toBeDefined();
       expect(tab?.title).toBe("daily_report.sql");
     });
+
+    // Right-click bookmarked script -> Open in Finder
+    fireEvent.contextMenu(bookmarkItem);
+    const openInFinderItem = await screen.findByText("Open in Finder");
+    await user.click(openInFinderItem);
+    await waitFor(() => {
+      expect(mockRevealInFileManager).toHaveBeenCalledWith(
+        "/Users/me/scripts/daily_report.sql"
+      );
+    });
+
+    // Right-click bookmarked script -> Save as File...
+    mockSaveDialog.mockResolvedValue("/Users/me/exports/daily_report_v2.sql");
+    fireEvent.contextMenu(bookmarkItem);
+    const saveAsFileItem = await screen.findByText("Save as File...");
+    await user.click(saveAsFileItem);
+    await waitFor(() => {
+      expect(mockWriteScriptFile).toHaveBeenCalledWith(
+        "/Users/me/exports/daily_report_v2.sql",
+        "SELECT * FROM events;"
+      );
+      expect(useAppStore.getState().scriptBookmarks[0]).toMatchObject({
+        id: "bm-1",
+        name: "daily_report_v2.sql",
+        filePath: "/Users/me/exports/daily_report_v2.sql",
+      });
+      const updatedTab = useAppStore
+        .getState()
+        .tabs.find((t) => t.filePath === "/Users/me/exports/daily_report_v2.sql");
+      expect(updatedTab).toBeDefined();
+      expect(updatedTab?.title).toBe("daily_report_v2.sql");
+    });
+
+    // Click Import Script File button on Scripts folder -> adds bookmark to Scripts
+    mockOpenDialog.mockResolvedValue(["/Users/me/scripts/imported_migration.sql"]);
+    mockSaveScriptBookmark.mockResolvedValueOnce({
+      id: "bm-2",
+      name: "imported_migration.sql",
+      filePath: "/Users/me/scripts/imported_migration.sql",
+      connectionId: "conn-1",
+      databaseName: "analytics",
+      createdAt: "2026-12-25T15:00:00.000Z",
+    });
+    await user.click(screen.getByTitle("Import Script File to Bookmarks"));
+    await waitFor(() => {
+      expect(useAppStore.getState().scriptBookmarks).toHaveLength(2);
+      expect(
+        useAppStore
+          .getState()
+          .scriptBookmarks.some(
+            (b) =>
+              b.name === "imported_migration.sql" &&
+              b.filePath === "/Users/me/scripts/imported_migration.sql"
+          )
+      ).toBe(true);
+    });
+    expect(await screen.findByText("imported_migration.sql")).toBeInTheDocument();
   });
 
   it("opens the displayed query from DataGridTab Show SQL as a new script file", async () => {

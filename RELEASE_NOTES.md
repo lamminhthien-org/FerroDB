@@ -1,5 +1,18 @@
 # Release Notes
 
+## v0.1.10 (2026-12-25)
+
+### Features & Improvements
+- **Import Script Files to Bookmarks**:
+  - Added an **Import Script File to Bookmarks** button on the `Scripts` folder header in the left sidebar and an **Import Script File...** option in its right-click context menu.
+  - Supports selecting one or multiple `.sql` files from disk and automatically expands the `Scripts` folder after importing.
+- **Bookmarked Script Context Menu Actions**:
+  - Added **Open in Finder** (`reveal_in_file_manager` backend command supporting macOS Finder, Windows Explorer, and Linux file managers) and **Save as File...** to the right-click context menu for bookmarked scripts.
+  - Saving a bookmarked script to a new file updates both the bookmark entry and any matching open SQL editor tab.
+
+### Testing
+- Expanded `script_files_and_bookmarks.test.tsx` to cover **Open in Finder**, **Save as File...**, and **Import Script File to Bookmarks** in `LeftSidebar` (40 tests passing across 5 suites).
+
 ## v0.1.9 (2026-12-25)
 
 ### Features & Improvements

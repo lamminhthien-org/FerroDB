@@ -19,6 +19,7 @@ import {
   getBaseFileName,
   pickOpenSqlFile,
   pickSaveAsSqlFile,
+  pickScriptFilesToImport,
 } from "../utils/scriptFiles";
 import {
   addTabToPane,
@@ -179,6 +180,10 @@ interface AppState {
   saveSqlTabAs: (tabId: string, content?: string) => Promise<string | null>;
   saveBookmarkedScriptAs: (bookmark: ScriptBookmark) => Promise<string | null>;
   revealScriptInFinder: (bookmark: ScriptBookmark) => Promise<void>;
+  importScriptFilesToBookmark: (
+    connectionId: string,
+    databaseName?: string
+  ) => Promise<ScriptBookmark[]>;
   bookmarkSqlScript: (params: {
     tabId?: string;
     name: string;
@@ -1294,6 +1299,65 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         statusMessage: `Failed to open "${bookmark.name}" in Finder: ${String(err)}`,
       });
+    }
+  },
+
+  importScriptFilesToBookmark: async (connectionId, databaseName) => {
+    try {
+      const picked = await pickScriptFilesToImport();
+      if (picked.length === 0) return [];
+
+      const state = get();
+      const baseConnId = getBaseConnectionId(connectionId);
+      const baseConn = state.connections.find((c) => c.id === baseConnId);
+      const meta = state.schemas[connectionId] ?? state.schemas[baseConnId];
+      const resolvedDbName =
+        databaseName ??
+        getScopedDatabaseName(connectionId) ??
+        meta?.databaseName ??
+        baseConn?.database ??
+        "";
+
+      const imported: ScriptBookmark[] = [];
+      for (const file of picked) {
+        const saved = await api.saveScriptBookmark({
+          id: "",
+          name: file.fileName,
+          filePath: file.filePath,
+          connectionId: baseConnId,
+          databaseName: resolvedDbName,
+          createdAt: new Date().toISOString(),
+        });
+        imported.push(saved);
+      }
+
+      if (imported.length > 0) {
+        set((s) => {
+          let next = [...s.scriptBookmarks];
+          for (const bm of imported) {
+            const idx = next.findIndex((b) => b.id === bm.id);
+            if (idx >= 0) {
+              next[idx] = bm;
+            } else {
+              next.push(bm);
+            }
+          }
+          return {
+            scriptBookmarks: next,
+            statusMessage:
+              imported.length === 1
+                ? `Imported "${imported[0].name}" to Scripts`
+                : `Imported ${imported.length} scripts to Scripts`,
+          };
+        });
+      }
+
+      return imported;
+    } catch (err) {
+      set({
+        statusMessage: `Failed to import script file: ${String(err)}`,
+      });
+      return [];
     }
   },
 

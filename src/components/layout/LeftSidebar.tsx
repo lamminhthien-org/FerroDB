@@ -41,6 +41,7 @@ import {
   Braces,
   FileSpreadsheet,
   Save,
+  FileUp,
 } from "lucide-react";
 import {
   useAppStore,
@@ -160,6 +161,7 @@ export function LeftSidebar() {
     openBookmarkedScript,
     saveBookmarkedScriptAs,
     revealScriptInFinder,
+    importScriptFilesToBookmark,
     removeScriptBookmark,
     openCreatePublicationModal,
     openCreateSubscriptionModal,
@@ -913,6 +915,21 @@ export function LeftSidebar() {
             <Folder className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           )}
           <span className="truncate flex-1">Scripts</span>
+          <button
+            type="button"
+            title="Import Script File to Bookmarks"
+            onClick={(e) => {
+              e.stopPropagation();
+              void importScriptFilesToBookmark(conn.id, dbName).then((res) => {
+                if (res.length > 0) {
+                  setExpanded((prev) => ({ ...prev, [branchKey]: true }));
+                }
+              });
+            }}
+            className="p-0.5 rounded hover:bg-[#3e3e42] text-[#969696] hover:text-white opacity-0 group-hover:opacity-100 transition-opacity"
+          >
+            <FileUp className="w-3 h-3" />
+          </button>
           <button
             type="button"
             title="Create Script in Scripts Folder"
@@ -3277,6 +3294,23 @@ export function LeftSidebar() {
               >
                 <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
                 <span>Open SQL File...</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const connId = contextMenu.conn.id;
+                  const branchKey = `${connId}:scripts`;
+                  setContextMenu(null);
+                  void importScriptFilesToBookmark(connId).then((res) => {
+                    if (res.length > 0) {
+                      setExpanded((prev) => ({ ...prev, [branchKey]: true }));
+                    }
+                  });
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-[#094771] hover:text-white text-left"
+              >
+                <FileUp className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Import Script File...</span>
               </button>
             </>
           )}
