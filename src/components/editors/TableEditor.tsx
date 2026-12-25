@@ -101,6 +101,7 @@ export const TableEditor: React.FC<TableEditorProps> = ({ tab }) => {
             onRefresh={loadMetadata}
             initialSection={tab.initialPropSection}
             highlightedIndexName={tab.highlightedIndexName}
+            highlightedTriggerName={tab.highlightedTriggerName}
             navNonce={tab.navNonce}
           />
         )}

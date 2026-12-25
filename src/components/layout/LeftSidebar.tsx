@@ -708,10 +708,23 @@ export function LeftSidebar() {
                                                 }
                                                 indent={2}
                                               >
-                                                {meta.triggers.map((tr) => (
+                                                {meta.triggers.map((tr, idx) => (
                                                   <div
-                                                    key={tr.name}
-                                                    className="pl-14 pr-2 py-0.5 text-[11px] text-[#cccccc] truncate"
+                                                    key={`${tr.name}:${tr.event ?? ""}:${idx}`}
+                                                    onClick={() =>
+                                                      openTableTab(
+                                                        conn.id,
+                                                        tbl,
+                                                        undefined,
+                                                        {
+                                                          subTab: "properties",
+                                                          propSection: "triggers",
+                                                          highlightedTriggerName: tr.name,
+                                                        }
+                                                      )
+                                                    }
+                                                    title={`View trigger ${tr.name} on ${tbl}`}
+                                                    className="pl-14 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
                                                   >
                                                     {tr.name}
                                                   </div>
@@ -788,7 +801,17 @@ export function LeftSidebar() {
                                 {schema.sequences.map((seq) => (
                                   <div
                                     key={seq.name}
-                                    className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] truncate"
+                                    onClick={() => {
+                                      const sql =
+                                        conn.engine === "sqlite"
+                                          ? `SELECT * FROM sqlite_sequence WHERE name = '${seq.name.replace(/'/g, "''")}';`
+                                          : conn.engine === "mysql"
+                                            ? `SELECT * FROM \`${seq.name.replace(/`/g, "``")}\`;`
+                                            : `SELECT * FROM "${seq.name.replace(/"/g, '""')}";\n\n-- Sequence metadata\nSELECT * FROM pg_sequences WHERE sequencename = '${seq.name.replace(/'/g, "''")}';`;
+                                      openSqlTab(conn.id, sql, `${seq.name}.sql`);
+                                    }}
+                                    title={`Inspect sequence ${seq.name}`}
+                                    className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
                                   >
                                     {seq.name}
                                   </div>
@@ -803,10 +826,23 @@ export function LeftSidebar() {
                                 isOpen={Boolean(expanded[`${conn.id}:triggers`])}
                                 onToggle={() => toggle(`${conn.id}:triggers`)}
                               >
-                                {schema.triggers.map((tr) => (
+                                {schema.triggers.map((tr, idx) => (
                                   <div
-                                    key={`${tr.tableName}:${tr.name}`}
-                                    className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] truncate"
+                                    key={`${tr.tableName}:${tr.name}:${tr.event ?? ""}:${idx}`}
+                                    onClick={() =>
+                                      openTableTab(
+                                        conn.id,
+                                        tr.tableName,
+                                        undefined,
+                                        {
+                                          subTab: "properties",
+                                          propSection: "triggers",
+                                          highlightedTriggerName: tr.name,
+                                        }
+                                      )
+                                    }
+                                    title={`View trigger ${tr.name} on ${tr.tableName}`}
+                                    className="pl-10 pr-2 py-0.5 text-[11px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer truncate"
                                   >
                                     {tr.name}
                                   </div>

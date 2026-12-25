@@ -83,6 +83,7 @@ interface AppState {
       subTab?: EditorTab["initialSubTab"];
       propSection?: EditorTab["initialPropSection"];
       highlightedIndexName?: string;
+      highlightedTriggerName?: string;
     }
   ) => void;
   openSqlTab: (
@@ -520,6 +521,7 @@ export const useAppStore = create<AppState>((set, get) => ({
                     initialPropSection:
                       options.propSection ?? t.initialPropSection,
                     highlightedIndexName: options.highlightedIndexName,
+                    highlightedTriggerName: options.highlightedTriggerName,
                     navNonce: (t.navNonce ?? 0) + 1,
                   }
                 : t
@@ -552,6 +554,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         initialSubTab: options?.subTab,
         initialPropSection: options?.propSection,
         highlightedIndexName: options?.highlightedIndexName,
+        highlightedTriggerName: options?.highlightedTriggerName,
         navNonce: options ? 1 : 0,
       };
       return {

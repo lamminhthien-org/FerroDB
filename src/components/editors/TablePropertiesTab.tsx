@@ -26,6 +26,7 @@ interface TablePropertiesTabProps {
   onRefresh: () => void;
   initialSection?: PropSection;
   highlightedIndexName?: string;
+  highlightedTriggerName?: string;
   navNonce?: number;
 }
 
@@ -148,6 +149,7 @@ export const TablePropertiesTab: React.FC<TablePropertiesTabProps> = ({
   onRefresh,
   initialSection,
   highlightedIndexName,
+  highlightedTriggerName,
   navNonce,
 }) => {
   const [section, setSection] = useState<PropSection>(
@@ -695,25 +697,34 @@ export const TablePropertiesTab: React.FC<TablePropertiesTabProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {metadata?.triggers.map((tr) => (
-                  <tr
-                    key={tr.name}
-                    className="border-b border-[#2b2d30] hover:bg-[#2b2d30]/70 align-top"
-                  >
-                    <td className="px-3 py-1.5 font-mono border-r border-[#2b2d30]">
-                      {tr.name}
-                    </td>
-                    <td className="px-3 py-1.5 border-r border-[#2b2d30]">
-                      {tr.timing || "—"}
-                    </td>
-                    <td className="px-3 py-1.5 border-r border-[#2b2d30]">
-                      {tr.event || "—"}
-                    </td>
-                    <td className="px-3 py-1.5 font-mono text-[#b5bac1] whitespace-pre-wrap">
-                      {tr.definition || "—"}
-                    </td>
-                  </tr>
-                ))}
+                {metadata?.triggers.map((tr, idx) => {
+                  const isHighlighted =
+                    Boolean(highlightedTriggerName) &&
+                    tr.name === highlightedTriggerName;
+                  return (
+                    <tr
+                      key={`${tr.name}:${tr.event ?? ""}:${idx}`}
+                      className={`border-b border-[#2b2d30] align-top transition-colors ${
+                        isHighlighted
+                          ? "bg-[#3574f0]/25 hover:bg-[#3574f0]/30"
+                          : "hover:bg-[#2b2d30]/70"
+                      }`}
+                    >
+                      <td className="px-3 py-1.5 font-mono border-r border-[#2b2d30]">
+                        {tr.name}
+                      </td>
+                      <td className="px-3 py-1.5 border-r border-[#2b2d30]">
+                        {tr.timing || "—"}
+                      </td>
+                      <td className="px-3 py-1.5 border-r border-[#2b2d30]">
+                        {tr.event || "—"}
+                      </td>
+                      <td className="px-3 py-1.5 font-mono text-[#b5bac1] whitespace-pre-wrap">
+                        {tr.definition || "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
                 {(!metadata || metadata.triggers.length === 0) && (
                   <tr>
                     <td

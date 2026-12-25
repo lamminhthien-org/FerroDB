@@ -228,5 +228,6 @@ export interface EditorTab {
   initialSubTab?: TableSubTab;
   initialPropSection?: TablePropSection;
   highlightedIndexName?: string;
+  highlightedTriggerName?: string;
   navNonce?: number;
 }
