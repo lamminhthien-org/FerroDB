@@ -10,9 +10,6 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  ChevronFirst,
-  ChevronLast,
-  ChevronLeft,
   ChevronRight,
   Code,
   Copy,
@@ -235,9 +232,11 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
 }) => {
   const [result, setResult] = useState<QueryResult | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Filter & Sort & Pagination
+  // Filter & Sort & Batch size
   const [showFilterPanel, setShowFilterPanel] = useState(true);
   const [showSql, setShowSql] = useState(false);
   const [whereInput, setWhereInput] = useState("");
@@ -246,7 +245,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [autocompleteHoverIdx, setAutocompleteHoverIdx] = useState(0);
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"ASC" | "DESC">("ASC");
-  const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
 
   // View & Selection
@@ -305,10 +303,16 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
 
   const editInputRef = useRef<HTMLInputElement>(null);
   const whereInputRef = useRef<HTMLInputElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const loadingMoreRef = useRef(false);
+  const loadedCountRef = useRef(0);
+  const hasMoreRef = useRef(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     try {
       const orderBy = sortCol ? `"${sortCol}" ${sortDir}` : undefined;
       const res = await api.queryTableData({
@@ -317,18 +321,70 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
         whereClause: appliedWhere.trim() || undefined,
         orderBy,
         limit: pageSize,
-        offset: page * pageSize,
+        offset: 0,
       });
+      loadedCountRef.current = res.rows.length;
+      hasMoreRef.current = Boolean(res.hasMore);
       setResult(res);
+      setTotalCount(res.totalCount ?? null);
       setSelectedRows(new Set());
       setSelectionAnchorRow(null);
       setSelectedCell(null);
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [connectionId, tableName, appliedWhere, sortCol, sortDir, pageSize, page]);
+  }, [connectionId, tableName, appliedWhere, sortCol, sortDir, pageSize]);
+
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMoreRef.current || !hasMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const orderBy = sortCol ? `"${sortCol}" ${sortDir}` : undefined;
+      const offset = loadedCountRef.current;
+      const res = await api.queryTableData({
+        connectionId,
+        tableName,
+        whereClause: appliedWhere.trim() || undefined,
+        orderBy,
+        limit: pageSize,
+        offset,
+      });
+      loadedCountRef.current = offset + res.rows.length;
+      hasMoreRef.current = Boolean(res.hasMore);
+      setResult((prev) => {
+        if (!prev) return res;
+        const mergedRows = [...prev.rows, ...res.rows];
+        return {
+          ...prev,
+          rows: mergedRows,
+          rowCount: mergedRows.length,
+          hasMore: res.hasMore,
+          durationMs: res.durationMs,
+        };
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [connectionId, tableName, appliedWhere, sortCol, sortDir, pageSize, loading]);
+
+  const handleScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => {
+      const el = e.currentTarget;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight < 150) {
+        loadMore();
+      }
+    },
+    [loadMore]
+  );
 
   useEffect(() => {
     fetchData();
@@ -695,7 +751,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
     const expr = parts.length > 1 ? `(${parts.join(" OR ")})` : parts[0];
     setWhereInput(expr);
     setAppliedWhere(expr);
-    setPage(0);
     setFilterModalCol(null);
   };
 
@@ -714,7 +769,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
         : `"${colName}" ${op} ${sqlLiteral(val)}`;
     setWhereInput(expr);
     setAppliedWhere(expr);
-    setPage(0);
   };
 
   const handleSortClick = (colName: string) => {
@@ -724,7 +778,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
       setSortCol(colName);
       setSortDir("ASC");
     }
-    setPage(0);
   };
 
   // Autocomplete suggestions for WHERE bar (with column metadata)
@@ -1007,7 +1060,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                   }
                   if (e.key === "Enter") {
                     setAppliedWhere(whereInput);
-                    setPage(0);
                     setShowAutocomplete(false);
                   }
                 }}
@@ -1019,7 +1071,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                   onClick={() => {
                     setWhereInput("");
                     setAppliedWhere("");
-                    setPage(0);
                   }}
                   className="text-[#8c919b] hover:text-[#dfe1e5] ml-1 cursor-pointer"
                   title="Clear filter"
@@ -1129,7 +1180,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
           <button
             onClick={() => {
               setAppliedWhere(whereInput);
-              setPage(0);
             }}
             className="px-2.5 py-1 rounded text-xs bg-[#3574f0] hover:bg-[#2b65d9] text-white font-medium cursor-pointer"
           >
@@ -1140,7 +1190,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               onClick={() => {
                 setWhereInput("");
                 setAppliedWhere("");
-                setPage(0);
               }}
               className="px-2 py-1 rounded text-xs bg-[#1e1f22] border border-[#393b40] hover:bg-[#393b40] text-[#b5bac1] cursor-pointer"
             >
@@ -1205,7 +1254,11 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
         </div>
 
         {/* Center Data View */}
-        <div className="flex-1 min-w-0 overflow-auto bg-[#1e1f22]">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="flex-1 min-w-0 overflow-auto bg-[#1e1f22]"
+        >
           {loading && !result ? (
             <div className="flex items-center justify-center h-full text-xs text-[#8c919b]">
               Loading data...
@@ -1275,7 +1328,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                             : "text-[#6c7079]"
                         }`}
                       >
-                        {isInserted ? "+" : page * pageSize + rowIndex + 1}
+                        {isInserted ? "+" : rowIndex + 1}
                       </td>
                       {row.getVisibleCells().map((cell) => (
                         <td
@@ -1295,6 +1348,31 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                       className="px-4 py-10 text-center text-[#8c919b]"
                     >
                       No rows returned
+                    </td>
+                  </tr>
+                )}
+                {loadingMore && (
+                  <tr>
+                    <td
+                      colSpan={columns.length + 1}
+                      className="px-4 py-2 text-center text-[11px] text-[#8c919b]"
+                    >
+                      Loading more records...
+                    </td>
+                  </tr>
+                )}
+                {!loadingMore && result?.hasMore && (
+                  <tr>
+                    <td
+                      colSpan={columns.length + 1}
+                      className="px-4 py-2 text-center"
+                    >
+                      <button
+                        onClick={loadMore}
+                        className="px-3 py-1 rounded text-[11px] bg-[#2b2d30] border border-[#393b40] hover:bg-[#393b40] text-[#b5bac1] cursor-pointer"
+                      >
+                        Load more
+                      </button>
                     </td>
                   </tr>
                 )}
@@ -1372,7 +1450,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                               key={rIdx}
                               className="px-3 py-1.5 text-left border-r border-[#393b40] min-w-[180px] font-mono"
                             >
-                              {isInserted ? `Row +` : `Row #${page * pageSize + rIdx + 1}`}
+                              {isInserted ? `Row +` : `Row #${rIdx + 1}`}
                             </th>
                           );
                         })
@@ -1653,59 +1731,48 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
           )}
         </div>
 
-        {/* Center Pagination */}
-        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-          <button
-            disabled={page === 0}
-            onClick={() => setPage(0)}
-            className="p-1 rounded hover:bg-[#393b40] disabled:opacity-30 cursor-pointer"
-            title="First page"
-          >
-            <ChevronFirst className="w-3.5 h-3.5" />
-          </button>
-          <button
-            disabled={page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="p-1 rounded hover:bg-[#393b40] disabled:opacity-30 cursor-pointer"
-            title="Previous page"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-          </button>
-          <span className="text-[#8c919b] px-1">Page {page + 1}</span>
-          <button
-            disabled={!result?.hasMore && baseRows.length < pageSize}
-            onClick={() => setPage((p) => p + 1)}
-            className="p-1 rounded hover:bg-[#393b40] disabled:opacity-30 cursor-pointer"
-            title="Next page"
-          >
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-          <button
-            disabled={!result?.hasMore}
-            onClick={() => setPage((p) => p + 1)}
-            className="p-1 rounded hover:bg-[#393b40] disabled:opacity-30 cursor-pointer"
-            title="Last page"
-          >
-            <ChevronLast className="w-3.5 h-3.5" />
-          </button>
-
-          <input
-            type="number"
-            min={1}
-            max={1000}
-            value={pageSize}
-            onChange={(e) => {
-              const n = Math.max(1, Math.min(1000, Number(e.target.value) || 50));
-              setPageSize(n);
-              setPage(0);
-            }}
-            className="w-14 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-[#393b40] text-center font-mono text-xs outline-none focus:border-[#3574f0]"
-            title="Page size"
-          />
-
-          <span className="text-[#8c919b] ml-1">
-            {result ? `${result.rowCount} rows (${result.durationMs} ms)` : "—"}
+        {/* Center Record Status & Batch Size */}
+        <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+          <span className="text-[#dfe1e5] font-mono text-[11px]">
+            {result ? (
+              <>
+                <span className="text-[#8c919b]">Loaded </span>
+                <span className="font-semibold">{baseRows.length.toLocaleString()}</span>
+                {totalCount !== null && (
+                  <>
+                    <span className="text-[#8c919b]"> / </span>
+                    <span className="font-semibold">{totalCount.toLocaleString()}</span>
+                  </>
+                )}
+                <span className="text-[#8c919b]">
+                  {" "}
+                  records ({result.durationMs} ms)
+                </span>
+              </>
+            ) : (
+              "—"
+            )}
           </span>
+
+          {loadingMore && (
+            <span className="text-[#6cb6ff] text-[11px]">Loading more...</span>
+          )}
+
+          <div className="flex items-center gap-1 ml-1">
+            <span className="text-[#8c919b] text-[11px]">Batch:</span>
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              value={pageSize}
+              onChange={(e) => {
+                const n = Math.max(1, Math.min(1000, Number(e.target.value) || 50));
+                setPageSize(n);
+              }}
+              className="w-14 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-[#393b40] text-center font-mono text-xs outline-none focus:border-[#3574f0]"
+              title="Batch size (rows per load)"
+            />
+          </div>
         </div>
 
         {/* Right Export */}
@@ -1757,7 +1824,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             onClick={() => {
               setSortCol(headerMenu.colName);
               setSortDir("ASC");
-              setPage(0);
             }}
             className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer truncate"
           >
@@ -1767,7 +1833,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             onClick={() => {
               setSortCol(headerMenu.colName);
               setSortDir("DESC");
-              setPage(0);
             }}
             className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer truncate"
           >
@@ -1808,7 +1873,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               setWhereInput("");
               setAppliedWhere("");
               setSortCol(null);
-              setPage(0);
             }}
             className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] text-red-300 cursor-pointer"
           >
@@ -1908,7 +1972,6 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                     setWhereInput("");
                     setAppliedWhere("");
                     setSortCol(null);
-                    setPage(0);
                   }}
                   className="w-full text-left px-3 py-1 hover:bg-[#3574f0] text-red-300 cursor-pointer"
                 >

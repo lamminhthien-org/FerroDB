@@ -515,6 +515,17 @@ impl DatabaseAdapter for PostgresAdapter {
             res.row_count = res.rows.len();
         }
         res.has_more = Some(has_more);
+        if offset <= 0 {
+            let mut count_sql = format!("SELECT COUNT(*) FROM {}", quote_ident(table_name, '"'));
+            if let Some(w) = where_clause.map(str::trim).filter(|s| !s.is_empty()) {
+                count_sql.push_str(&format!(" WHERE {}", w));
+            }
+            if let Ok(row) = sqlx::query(&count_sql).fetch_one(&self.pool).await {
+                if let Ok(c) = row.try_get::<i64, _>(0) {
+                    res.total_count = Some(c.max(0) as u64);
+                }
+            }
+        }
         Ok(res)
     }
 
@@ -591,6 +602,7 @@ impl DatabaseAdapter for PostgresAdapter {
                 duration_ms: start.elapsed().as_millis() as u64,
                 sql: trimmed.to_string(),
                 has_more: Some(false),
+                total_count: None,
             })
         } else {
             let done = sqlx::query(trimmed)
@@ -606,6 +618,7 @@ impl DatabaseAdapter for PostgresAdapter {
                 duration_ms: start.elapsed().as_millis() as u64,
                 sql: trimmed.to_string(),
                 has_more: Some(false),
+                total_count: None,
             })
         }
     }

@@ -191,6 +191,7 @@ pub struct QueryResult {
     pub duration_ms: u64,
     pub sql: String,
     pub has_more: Option<bool>,
+    pub total_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

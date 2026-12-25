@@ -135,6 +135,7 @@ export interface QueryResult {
   durationMs: number;
   sql: string;
   hasMore?: boolean;
+  totalCount?: number | null;
 }
 
 export interface DistinctValueCount {

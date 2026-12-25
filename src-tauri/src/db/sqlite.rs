@@ -520,6 +520,19 @@ impl DatabaseAdapter for SqliteAdapter {
             }
             let row_count = rows.len();
 
+            let total_count = if offset <= 0 {
+                let mut count_sql = format!("SELECT COUNT(*) FROM {}", quote_ident(&tbl, '"'));
+                if let Some(w) = &where_c {
+                    count_sql.push_str(&format!(" WHERE {}", w));
+                }
+                guard
+                    .query_row(&count_sql, [], |r| r.get::<_, i64>(0))
+                    .ok()
+                    .map(|c| c.max(0) as u64)
+            } else {
+                None
+            };
+
             Ok(QueryResult {
                 columns,
                 rows,
@@ -528,6 +541,7 @@ impl DatabaseAdapter for SqliteAdapter {
                 duration_ms: start.elapsed().as_millis() as u64,
                 sql,
                 has_more: Some(has_more),
+                total_count,
             })
         })
         .await
@@ -613,6 +627,7 @@ impl DatabaseAdapter for SqliteAdapter {
                     duration_ms: start.elapsed().as_millis() as u64,
                     sql: sql_owned,
                     has_more: Some(false),
+                    total_count: None,
                 })
             } else {
                 let affected = stmt.execute([]).map_err(|e| format!("SQL error: {}", e))? as u64;
@@ -624,6 +639,7 @@ impl DatabaseAdapter for SqliteAdapter {
                     duration_ms: start.elapsed().as_millis() as u64,
                     sql: sql_owned,
                     has_more: Some(false),
+                    total_count: None,
                 })
             }
         })

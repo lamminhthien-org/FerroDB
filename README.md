@@ -6,15 +6,15 @@ A fast, lightweight, native desktop database client built with **Rust**, **Tauri
 
 - Multi-engine support: **PostgreSQL**, **MySQL**, and **SQLite**
 - Interactive SQL Editor with Monaco Editor, multi-result tabs, and split panes
-- Inline editable Data Grid with filtering, sorting, pagination, and pending change previews
+- Inline editable Data Grid with filtering, sorting, scroll-to-load-more (with loaded/total record count), and pending change previews
 - Table & View Properties, Triggers, DDL viewer, and ER Diagram visualization
 - PostgreSQL Extensions & MySQL Plugins/Components manager
 - Global Search across connected databases & Driver Manager
 
 ## Screenshots
 
-### Multi-Database Data Grid & Pagination
-![Data Grid Pagination](docs/screenshots/10-pagination-load-more.png)
+### Multi-Database Data Grid & Scroll-to-Load-More
+![Data Grid Scroll to Load More](docs/screenshots/10-pagination-load-more.png)
 
 ### Drag-and-Drop Split Panes (Horizontal + Vertical)
 ![Split Panes](docs/screenshots/13-split-panes.png)
