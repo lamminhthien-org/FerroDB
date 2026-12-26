@@ -1,6 +1,6 @@
 [package]
 name = "ferrodb"
-version = "0.1.12"
+version = "0.1.13"
 description = "Fast native database client built with Rust and Tauri"
 authors = ["FerroDB Contributors"]
 license = "Apache-2.0"

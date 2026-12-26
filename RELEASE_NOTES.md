@@ -1,5 +1,15 @@
 # Release Notes
 
+## v0.1.13 (2026-12-26)
+
+### UI & UX Improvements
+- **Disable Default Webview Context Menu**:
+  - Suppressed the native browser/webview right-click context menu (including the default **Reload** option) globally in `App.tsx`.
+  - Preserved all custom application context menus (sidebar, data grid, subscriptions, Monaco SQL editor) as well as native Cut/Copy/Paste menus inside enabled text inputs, textareas, and `contentEditable` elements.
+
+### Testing
+- Verified TypeScript compilation (`tsc --noEmit`), frontend build (`pnpm build`), Rust backend compilation (`cargo check`), and full Vitest suite (45 tests passing across 6 suites).
+
 ## v0.1.12 (2026-12-26)
 
 ### Features & Improvements

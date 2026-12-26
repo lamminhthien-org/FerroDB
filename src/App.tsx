@@ -133,6 +133,31 @@ export default function App() {
   }, [zoomIn, zoomOut, resetZoom, closeActiveModalOrTab, openSqlFileFromDisk]);
 
   useEffect(() => {
+    const textInputTypes = new Set([
+      "text",
+      "search",
+      "url",
+      "tel",
+      "email",
+      "password",
+      "number",
+    ]);
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLInputElement) {
+        if (!target.disabled && textInputTypes.has(target.type)) return;
+      } else if (target instanceof HTMLTextAreaElement) {
+        if (!target.disabled) return;
+      } else if (target instanceof HTMLElement && target.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    return () => window.removeEventListener("contextmenu", onContextMenu);
+  }, []);
+
+  useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     listen("app://close-active", () => {
