@@ -290,7 +290,7 @@ export const ThemePickerModal: React.FC = () => {
               >
                 <div className="flex items-center gap-2 text-xs font-semibold">
                   <Globe className="w-3.5 h-3.5" style={{ color: "var(--db-accent)" }} />
-                  <span>Import from URL (VS Code Theme JSON / FerroLens JSON)</span>
+                  <span>Import from URL (VS Code Theme JSON / FerroLensDB JSON)</span>
                 </div>
                 <p className="text-[11px]" style={{ color: "var(--db-text-muted)" }}>
                   Paste a raw JSON link from GitHub, VS Code Themes, Catppuccin, or Open VSX.
@@ -337,7 +337,7 @@ export const ThemePickerModal: React.FC = () => {
                     Import Local Theme File (.json)
                   </div>
                   <div className="text-[11px]" style={{ color: "var(--db-text-muted)" }}>
-                    Supports standard VS Code color theme JSON files or FerroLens theme JSON.
+                    Supports standard VS Code color theme JSON files or FerroLensDB theme JSON.
                   </div>
                 </div>
                 <input

@@ -619,8 +619,16 @@ export function buildHtmlExport(params: {
   rows: ExportCellValue[][];
   blocks?: HighlightBlock[];
   columnHeaders?: Record<number, string>;
+  includeColumnTypes?: boolean;
 }): string {
-  const { title, columns, rows, blocks = [], columnHeaders } = params;
+  const {
+    title,
+    columns,
+    rows,
+    blocks = [],
+    columnHeaders,
+    includeColumnTypes = false,
+  } = params;
   const safeTitle = escapeHtml(title || "Export");
   const colIndexMap = blocks.length > 0 ? buildColumnIndexMap(columns) : undefined;
 
@@ -628,7 +636,9 @@ export function buildHtmlExport(params: {
     .map((col, colIdx) => {
       const displayName = resolveColumnHeader(col, colIdx, columnHeaders);
       return `<th><div>${escapeHtml(displayName)}</div>${
-        col.dataType ? `<span class="col-type">${escapeHtml(col.dataType)}</span>` : ""
+        includeColumnTypes && col.dataType
+          ? `<span class="col-type">${escapeHtml(col.dataType)}</span>`
+          : ""
       }</th>`;
     })
     .join("");
@@ -797,7 +807,7 @@ export async function buildExcelWorkbookBuffer(params: {
 }): Promise<Uint8Array<ArrayBuffer>> {
   const { columns, rows, options } = params;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "FerroLens";
+  workbook.creator = "FerroLensDB";
   workbook.created = new Date();
 
   const sheetName = sanitizeSheetName(options.sheetName);

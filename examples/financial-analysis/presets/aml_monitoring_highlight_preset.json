@@ -1,0 +1,49 @@
+[
+  {
+    "id": "aml_high_risk",
+    "type": "condition",
+    "label": "High Risk Score (70-100)",
+    "enabled": true,
+    "column": "risk_score",
+    "operator": "between",
+    "value": "70",
+    "value2": "100",
+    "scope": "cell",
+    "style": { "bgColor": "#FECACA", "textColor": "#7F1D1D", "bold": true }
+  },
+  {
+    "id": "aml_large_amount",
+    "type": "condition",
+    "label": "Large Transfer (>= $100k)",
+    "enabled": true,
+    "column": "amount_usd",
+    "operator": ">=",
+    "value": "100000",
+    "scope": "cell",
+    "style": { "bgColor": "#FED7AA", "textColor": "#7C2D12", "bold": true }
+  },
+  {
+    "id": "aml_status_enum",
+    "type": "enum_map",
+    "label": "Compliance Status",
+    "enabled": true,
+    "column": "compliance_status",
+    "scope": "cell",
+    "mappings": [
+      { "id": "c_clr", "value": "CLEARED", "bgColor": "#BBF7D0", "textColor": "#14532D", "bold": true },
+      { "id": "c_rev", "value": "UNDER_REVIEW", "bgColor": "#FEF08A", "textColor": "#713F12", "bold": true },
+      { "id": "c_flg", "value": "FLAGGED", "bgColor": "#FED7AA", "textColor": "#9A3412", "bold": true },
+      { "id": "c_blk", "value": "BLOCKED", "bgColor": "#FECACA", "textColor": "#991B1B", "bold": true }
+    ]
+  },
+  {
+    "id": "aml_alert_reason",
+    "type": "null_check",
+    "label": "Triggered Alert Reason",
+    "enabled": true,
+    "column": "alert_reason",
+    "mode": "is_not_null",
+    "scope": "cell",
+    "style": { "bgColor": "#E9D5FF", "textColor": "#581C87", "bold": false }
+  }
+]

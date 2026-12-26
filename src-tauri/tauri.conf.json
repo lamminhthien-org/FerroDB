@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FerroLens",
-  "version": "0.1.14",
-  "identifier": "com.ferrolens.app",
+  "productName": "FerroLensDB",
+  "version": "0.1.15",
+  "identifier": "com.ferrolensdb.app",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "FerroLens",
+        "title": "FerroLensDB",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,

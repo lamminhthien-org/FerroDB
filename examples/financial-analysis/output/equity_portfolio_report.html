@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Equity Portfolio — Alpha &amp; Risk Screening (Multi-Condition Export)</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      font-size: 13px;
+    }
+    .header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .meta {
+      color: #64748b;
+      font-size: 12px;
+    }
+    .table-wrap {
+      overflow: auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #1e293b;
+      color: #f8fafc;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-bottom: 1px solid #334155;
+      white-space: nowrap;
+    }
+    thead th .col-type {
+      display: block;
+      font-size: 10px;
+      font-weight: 400;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+    tbody td {
+      padding: 7px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      border-right: 1px solid #f1f5f9;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+    tbody tr:hover td {
+      filter: brightness(0.97);
+    }
+    td.null-cell {
+      color: #94a3b8;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>Equity Portfolio — Alpha &amp; Risk Screening (Multi-Condition Export)</h1>
+    <div class="meta">13 rows &middot; 11 columns</div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th><div>ticker</div></th><th><div>company_name</div></th><th><div>sector</div></th><th><div>region</div></th><th><div>market_value</div></th><th><div>unrealized_pnl</div></th><th><div>pnl_pct</div></th><th><div>pe_ratio</div></th><th><div>risk_rating</div></th><th><div>analyst_signal</div></th><th><div>audit_note</div></th></tr>
+      </thead>
+      <tbody>
+      <tr><td>NVDA</td><td>NVIDIA Corp</td><td>Technology</td><td>US</td><td>166080</td><td>67080</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">67.76</td><td>52.4</td><td style="background-color:#FED7AA;color:#9A3412;font-weight:700">HIGH</td><td style="background-color:#99F6E4;color:#134E4A;font-weight:700">STRONG_BUY</td><td style="background-color:#FEF9C3;color:#854D0E">AI datacenter momentum</td></tr>
+      <tr><td>LLY</td><td>Eli Lilly and Co</td><td>Healthcare</td><td>US</td><td>124880</td><td>35280</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">39.38</td><td>84.2</td><td style="background-color:#FEF08A;color:#713F12;font-weight:700">MEDIUM</td><td style="background-color:#99F6E4;color:#134E4A;font-weight:700">STRONG_BUY</td><td style="background-color:#FEF9C3;color:#854D0E">GLP-1 pipeline leader</td></tr>
+      <tr><td>TSM</td><td>Taiwan Semiconductor</td><td>Technology</td><td>APAC</td><td>114725</td><td>31525</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">37.89</td><td>26.4</td><td style="background-color:#FEF08A;color:#713F12;font-weight:700">MEDIUM</td><td style="background-color:#99F6E4;color:#134E4A;font-weight:700">STRONG_BUY</td><td style="background-color:#FEF9C3;color:#854D0E">Leading-edge foundry moat</td></tr>
+      <tr><td>SAP</td><td>SAP SE</td><td>Technology</td><td>EU</td><td>63120</td><td>12720</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">25.24</td><td>38.9</td><td style="background-color:#DCFCE7;color:#166534;font-weight:700">LOW</td><td style="background-color:#BFDBFE;color:#1E3A8A;font-weight:700">BUY</td><td class="null-cell">NULL</td></tr>
+      <tr><td>JPM</td><td>JPMorgan Chase &amp; Co</td><td>Financials</td><td>US</td><td>107400</td><td>21400</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">24.88</td><td>12.1</td><td style="background-color:#DCFCE7;color:#166534;font-weight:700">LOW</td><td style="background-color:#99F6E4;color:#134E4A;font-weight:700">STRONG_BUY</td><td style="background-color:#FEF9C3;color:#854D0E">Strong NII &amp; capital ratio</td></tr>
+      <tr><td>AAPL</td><td>Apple Inc</td><td>Technology</td><td>US</td><td>134460</td><td>21660</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">19.2</td><td>31.2</td><td style="background-color:#DCFCE7;color:#166534;font-weight:700">LOW</td><td style="background-color:#E2E8F0;color:#334155">HOLD</td><td class="null-cell">NULL</td></tr>
+      <tr><td>MSFT</td><td>Microsoft Corp</td><td>Technology</td><td>US</td><td>192825</td><td>28575</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">17.4</td><td>34.8</td><td style="background-color:#DCFCE7;color:#166534;font-weight:700">LOW</td><td style="background-color:#BFDBFE;color:#1E3A8A;font-weight:700">BUY</td><td class="null-cell">NULL</td></tr>
+      <tr><td>ASML</td><td>ASML Holding NV</td><td>Technology</td><td>EU</td><td>103950</td><td>14850</td><td style="background-color:#BBF7D0;color:#14532D;font-weight:700">16.67</td><td>42.1</td><td style="background-color:#FEF08A;color:#713F12;font-weight:700">MEDIUM</td><td style="background-color:#BFDBFE;color:#1E3A8A;font-weight:700">BUY</td><td class="null-cell">NULL</td></tr>
+      <tr><td>HSBC</td><td>HSBC Holdings PLC</td><td>Financials</td><td>EU</td><td>80640</td><td>8280</td><td>11.44</td><td>7.9</td><td style="background-color:#FEF08A;color:#713F12;font-weight:700">MEDIUM</td><td style="background-color:#BFDBFE;color:#1E3A8A;font-weight:700">BUY</td><td style="background-color:#FEF9C3;color:#854D0E">High dividend yield</td></tr>
+      <tr><td style="background-color:#FEE2E2;color:#7F1D1D">TSLA</td><td style="background-color:#FEE2E2;color:#7F1D1D">Tesla Inc</td><td style="background-color:#FEE2E2;color:#7F1D1D">Consumer Disc</td><td style="background-color:#FEE2E2;color:#7F1D1D">US</td><td style="background-color:#FEE2E2;color:#7F1D1D">87400</td><td style="background-color:#FEE2E2;color:#7F1D1D">-15800</td><td style="background-color:#FEE2E2;color:#7F1D1D">-15.31</td><td style="background-color:#FEE2E2;color:#7F1D1D">68.5</td><td style="background-color:#FECACA;color:#991B1B;font-weight:700">CRITICAL</td><td style="background-color:#FBCFE8;color:#831843;font-weight:700">SELL</td><td style="background-color:#FEF9C3;color:#854D0E">Margin compression risk</td></tr>
+      <tr><td style="background-color:#FEE2E2;color:#7F1D1D">BABA</td><td style="background-color:#FEE2E2;color:#7F1D1D">Alibaba Group</td><td style="background-color:#FEE2E2;color:#7F1D1D">Consumer Disc</td><td style="background-color:#FEE2E2;color:#7F1D1D">APAC</td><td style="background-color:#FEE2E2;color:#7F1D1D">70560</td><td style="background-color:#FEE2E2;color:#7F1D1D">-15840</td><td style="background-color:#FEE2E2;color:#7F1D1D">-18.33</td><td style="background-color:#FEE2E2;color:#7F1D1D">11.4</td><td style="background-color:#FED7AA;color:#9A3412;font-weight:700">HIGH</td><td style="background-color:#E2E8F0;color:#334155">HOLD</td><td style="background-color:#FEF9C3;color:#854D0E">Regulatory overhang</td></tr>
+      <tr><td style="background-color:#FEE2E2;color:#7F1D1D">BA</td><td style="background-color:#FEE2E2;color:#7F1D1D">Boeing Co</td><td style="background-color:#FEE2E2;color:#7F1D1D">Industrials</td><td style="background-color:#FEE2E2;color:#7F1D1D">US</td><td style="background-color:#FEE2E2;color:#7F1D1D">57400</td><td style="background-color:#FEE2E2;color:#7F1D1D">-16800</td><td style="background-color:#FEE2E2;color:#7F1D1D">-22.64</td><td class="null-cell" style="background-color:#E9D5FF;color:#581C87;font-style:italic">NULL</td><td style="background-color:#FECACA;color:#991B1B;font-weight:700">CRITICAL</td><td style="background-color:#FBCFE8;color:#831843;font-weight:700">SELL</td><td style="background-color:#FEF9C3;color:#854D0E">Negative FCF &amp; delivery delays</td></tr>
+      <tr><td style="background-color:#FEE2E2;color:#7F1D1D">INTC</td><td style="background-color:#FEE2E2;color:#7F1D1D">Intel Corp</td><td style="background-color:#FEE2E2;color:#7F1D1D">Technology</td><td style="background-color:#FEE2E2;color:#7F1D1D">US</td><td style="background-color:#FEE2E2;color:#7F1D1D">36300</td><td style="background-color:#FEE2E2;color:#7F1D1D">-21450</td><td style="background-color:#FEE2E2;color:#7F1D1D">-37.14</td><td class="null-cell" style="background-color:#E9D5FF;color:#581C87;font-style:italic">NULL</td><td style="background-color:#FECACA;color:#991B1B;font-weight:700">CRITICAL</td><td style="background-color:#FBCFE8;color:#831843;font-weight:700">SELL</td><td style="background-color:#FEF9C3;color:#854D0E">Foundry capex burn</td></tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

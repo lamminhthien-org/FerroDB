@@ -1,4 +1,4 @@
-# FerroLens
+# FerroLensDB
 
 A fast, lightweight, native desktop data analytics, visualization, and database workspace built with **Rust**, **Tauri v2**, and **React**.
 
@@ -16,6 +16,12 @@ A fast, lightweight, native desktop data analytics, visualization, and database 
 
 ### Multi-Database Data Grid & Scroll-to-Load-More
 ![Data Grid Scroll to Load More](docs/screenshots/10-pagination-load-more.png)
+
+### Financial Analysis: Colored `WHERE` Query Highlights & Multi-Condition Excel Export
+Ready-to-run financial datasets (Equity Portfolio, Credit Risk Loans, AML Transaction Monitoring, Quarterly Earnings KPIs), saved SQL queries, and Excel highlight presets are included in [`examples/financial-analysis/`](examples/financial-analysis/).
+
+![Financial Analysis Colored WHERE Query Highlights](docs/screenshots/19-financial-where-highlight.png)
+![Financial Analysis Multi-Condition Excel & HTML Export](docs/screenshots/20-financial-excel-export-report.png)
 
 ### Excel (`.xlsx`) & Styled HTML Export with Highlight Block Config
 ![Excel Export Highlight Block Config Modal](docs/screenshots/17-excel-export-highlight-modal.png)
@@ -61,9 +67,9 @@ pnpm build:bundle
 
 ## UI Reference & Attribution
 
-FerroLens's workspace layout and user interface workflow are inspired by and reference **[DBeaver Community Edition](https://github.com/dbeaver/dbeaver)** (open source, licensed under the Apache License 2.0).
+FerroLensDB's workspace layout and user interface workflow are inspired by and reference **[DBeaver Community Edition](https://github.com/dbeaver/dbeaver)** (open source, licensed under the Apache License 2.0).
 
-FerroLens is an independent, clean-room implementation written from scratch in Rust, Tauri, and TypeScript/React. It is **not** affiliated with, endorsed by, or sponsored by DBeaver Corp, and does not include any DBeaver source code, trademarks, or brand assets.
+FerroLensDB is an independent, clean-room implementation written from scratch in Rust, Tauri, and TypeScript/React. It is **not** affiliated with, endorsed by, or sponsored by DBeaver Corp, and does not include any DBeaver source code, trademarks, or brand assets.
 
 ## License
 

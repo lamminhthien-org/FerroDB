@@ -1,6 +1,6 @@
-use ferrolens_lib::db::mysql::MysqlAdapter;
-use ferrolens_lib::db::{create_adapter, DatabaseAdapter};
-use ferrolens_lib::models::{AdvancedConfig, CellEdit, ConnectionConfig, DbEngine};
+use ferrolensdb_lib::db::mysql::MysqlAdapter;
+use ferrolensdb_lib::db::{create_adapter, DatabaseAdapter};
+use ferrolensdb_lib::models::{AdvancedConfig, CellEdit, ConnectionConfig, DbEngine};
 use serde_json::json;
 use std::collections::HashMap;
 

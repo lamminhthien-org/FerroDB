@@ -418,6 +418,10 @@ export interface EditorTab {
   tableName?: string;
   roleName?: string;
   sqlContent?: string;
+  sqlResult?: QueryResult | null;
+  sqlExecutedSql?: string;
+  sqlScriptSummary?: string | null;
+  sqlError?: string | null;
   filePath?: string;
   isTempFile?: boolean;
   dirty?: boolean;

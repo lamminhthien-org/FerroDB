@@ -128,7 +128,7 @@ export function parseExternalThemeJson(
   const cleaned = stripJsonCommentsAndTrailingCommas(rawText);
   const data = JSON.parse(cleaned) as Record<string, unknown>;
 
-  // Case 1: Native FerroLens ThemeDefinition format
+  // Case 1: Native FerroLensDB ThemeDefinition format
   if (data.palette && typeof data.palette === "object") {
     const p = data.palette as Partial<ThemePalette>;
     const bg = p.bg || "#1e1e1e";

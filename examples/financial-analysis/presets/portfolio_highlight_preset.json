@@ -1,0 +1,72 @@
+[
+  {
+    "id": "fin_pnl_gain",
+    "type": "condition",
+    "label": "Strong Alpha (PnL >= 15%)",
+    "enabled": true,
+    "column": "pnl_pct",
+    "operator": ">=",
+    "value": "15",
+    "scope": "cell",
+    "style": { "bgColor": "#BBF7D0", "textColor": "#14532D", "bold": true }
+  },
+  {
+    "id": "fin_pnl_loss",
+    "type": "condition",
+    "label": "Drawdown Alert (PnL <= -10%)",
+    "enabled": true,
+    "column": "pnl_pct",
+    "operator": "<=",
+    "value": "-10",
+    "scope": "row",
+    "style": { "bgColor": "#FEE2E2", "textColor": "#7F1D1D", "bold": false }
+  },
+  {
+    "id": "fin_risk_enum",
+    "type": "enum_map",
+    "label": "Risk Rating Palette",
+    "enabled": true,
+    "column": "risk_rating",
+    "scope": "cell",
+    "mappings": [
+      { "id": "r_low", "value": "LOW", "bgColor": "#DCFCE7", "textColor": "#166534", "bold": true },
+      { "id": "r_med", "value": "MEDIUM", "bgColor": "#FEF08A", "textColor": "#713F12", "bold": true },
+      { "id": "r_high", "value": "HIGH", "bgColor": "#FED7AA", "textColor": "#9A3412", "bold": true },
+      { "id": "r_crit", "value": "CRITICAL", "bgColor": "#FECACA", "textColor": "#991B1B", "bold": true }
+    ]
+  },
+  {
+    "id": "fin_signal_enum",
+    "type": "enum_map",
+    "label": "Analyst Signal Palette",
+    "enabled": true,
+    "column": "analyst_signal",
+    "scope": "cell",
+    "mappings": [
+      { "id": "s_sb", "value": "STRONG_BUY", "bgColor": "#99F6E4", "textColor": "#134E4A", "bold": true },
+      { "id": "s_b", "value": "BUY", "bgColor": "#BFDBFE", "textColor": "#1E3A8A", "bold": true },
+      { "id": "s_h", "value": "HOLD", "bgColor": "#E2E8F0", "textColor": "#334155", "bold": false },
+      { "id": "s_s", "value": "SELL", "bgColor": "#FBCFE8", "textColor": "#831843", "bold": true }
+    ]
+  },
+  {
+    "id": "fin_pe_null",
+    "type": "null_check",
+    "label": "Missing / Negative P/E",
+    "enabled": true,
+    "column": "pe_ratio",
+    "mode": "is_null",
+    "scope": "cell",
+    "style": { "bgColor": "#E9D5FF", "textColor": "#581C87", "italic": true }
+  },
+  {
+    "id": "fin_audit_note",
+    "type": "null_check",
+    "label": "Has Audit Note",
+    "enabled": true,
+    "column": "audit_note",
+    "mode": "is_not_null",
+    "scope": "cell",
+    "style": { "bgColor": "#FEF9C3", "textColor": "#854D0E", "bold": false }
+  }
+]

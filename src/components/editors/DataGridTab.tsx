@@ -1175,6 +1175,9 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               <input
                 ref={whereInputRef}
                 value={whereInput}
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
                 onChange={(e) => {
                   setWhereInput(e.target.value);
                   setShowAutocomplete(true);
@@ -1203,6 +1206,19 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                   if (e.key === "Escape") {
                     setShowAutocomplete(false);
                     return;
+                  }
+                  if ((e.key === "Enter" || e.key === "Tab") && showAutocomplete && autocompleteCols.length > 0) {
+                    const selected =
+                      autocompleteCols[autocompleteHoverIdx] ?? autocompleteCols[0];
+                    if (selected) {
+                      e.preventDefault();
+                      const parts = whereInput.split(/(\s+)/);
+                      parts[parts.length - 1] = selected.name + " ";
+                      setWhereInput(parts.join(""));
+                      setShowAutocomplete(false);
+                      setAutocompleteHoverIdx(0);
+                      return;
+                    }
                   }
                   if (e.key === "Enter") {
                     setAppliedWhere(whereInput);

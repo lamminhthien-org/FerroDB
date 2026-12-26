@@ -44,9 +44,9 @@ fn emit_driver_versions() {
     let versions = extract_lock_versions(lock_path, &targets);
 
     let mappings = [
-        ("sqlx-postgres", "FERROLENS_SQLX_POSTGRES_VERSION"),
-        ("sqlx-mysql", "FERROLENS_SQLX_MYSQL_VERSION"),
-        ("rusqlite", "FERROLENS_RUSQLITE_VERSION"),
+        ("sqlx-postgres", "FERROLENSDB_SQLX_POSTGRES_VERSION"),
+        ("sqlx-mysql", "FERROLENSDB_SQLX_MYSQL_VERSION"),
+        ("rusqlite", "FERROLENSDB_RUSQLITE_VERSION"),
     ];
 
     for (pkg, env_var) in mappings {

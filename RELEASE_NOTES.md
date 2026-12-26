@@ -1,5 +1,21 @@
 # Release Notes
 
+## v0.1.15 (2026-12-26)
+
+### Features & Improvements
+- **Rebrand to FerroLensDB**:
+  - Updated branding, logo (`src/assets/ferrolensdb-logo.svg`), bundle metadata, and UI labels to **FerroLensDB**.
+- **Clean Styled HTML Export Headers**:
+  - Updated `buildHtmlExport` in `src/utils/exportData.ts` to hide raw database column types (`varchar`, `numeric`, etc.) from exported HTML table headers by default (`includeColumnTypes = false`), matching the clean header format of Excel (`.xlsx`) exports.
+- **Financial Analysis Sample Datasets, Queries & Highlight Presets**:
+  - Added `examples/financial-analysis/` with a cross-engine SQL seed script (`seed_financial_data.sql`), SQLite generator (`generate_financial_db.py`), 4 saved financial SQL queries (Equity Portfolio Alpha & Risk, Credit Risk Delinquency, AML/Fraud Monitoring, Quarterly Earnings KPIs), and reusable JSON highlight presets for multi-condition Excel/HTML exports.
+- **Documentation**:
+  - Added Financial Analysis colored `WHERE` query highlight and multi-condition Excel/HTML export screenshots to `README.md`.
+
+### Testing
+- Added `src/test/financial_analysis_e2e.test.tsx` covering colored `WHERE` query highlighting, multi-condition Excel (`.xlsx`) & Styled HTML exports, and custom column header renaming (both export output and inline UI editing).
+- Verified full Vitest suite (58 tests passing across 8 suites).
+
 ## v0.1.14 (2026-12-26)
 
 ### Rebranding & Visual Identity

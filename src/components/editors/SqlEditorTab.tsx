@@ -58,7 +58,7 @@ import {
 } from "../../utils/whereHighlight";
 
 type ResultDock = "bottom" | "right" | "top" | "left";
-const RESULT_DRAG_MIME = "application/x-ferrolens-sql-result";
+const RESULT_DRAG_MIME = "application/x-ferrolensdb-sql-result";
 
 interface SqlEditorTabProps {
   tab: EditorTab;
@@ -147,12 +147,18 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const [sql, setSql] = useState<string>(
     tab.sqlContent ?? "-- Write your SQL query here\nSELECT 1;\n"
   );
-  const [result, setResult] = useState<QueryResult | null>(null);
-  const [executedSql, setExecutedSql] = useState<string>("");
+  const [result, setResult] = useState<QueryResult | null>(
+    tab.sqlResult ?? null
+  );
+  const [executedSql, setExecutedSql] = useState<string>(
+    tab.sqlExecutedSql ?? ""
+  );
   const [whereHighlightEnabled, setWhereHighlightEnabled] = useState<boolean>(true);
   const [disabledWhereIds, setDisabledWhereIds] = useState<Set<string>>(new Set());
-  const [scriptSummary, setScriptSummary] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [scriptSummary, setScriptSummary] = useState<string | null>(
+    tab.sqlScriptSummary ?? null
+  );
+  const [error, setError] = useState<string | null>(tab.sqlError ?? null);
   const [isExecuting, setIsExecuting] = useState(false);
   const [editorSizePct, setEditorSizePct] = useState<number>(52);
   const [resultDock, setResultDock] = useState<ResultDock>("bottom");
@@ -351,12 +357,15 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const executeStatement = useCallback(async () => {
     const statement = getStatementToExecute();
     if (!statement) {
-      setError("No SQL statement to execute.");
+      const msg = "No SQL statement to execute.";
+      setError(msg);
+      updateTab?.(tab.id, { sqlError: msg });
       return;
     }
     setIsExecuting(true);
     setError(null);
     setScriptSummary(null);
+    updateTab?.(tab.id, { sqlError: null, sqlScriptSummary: null });
     try {
       const res = tab.activeSchema
         ? await api.executeSql(tab.connectionId, statement, tab.activeSchema)
@@ -366,23 +375,34 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
       setDisabledWhereIds(new Set());
       setSelectedRows(new Set());
       setSelectionAnchorRow(null);
+      updateTab?.(tab.id, {
+        sqlResult: res,
+        sqlExecutedSql: statement,
+        sqlError: null,
+        sqlScriptSummary: null,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      updateTab?.(tab.id, { sqlError: msg });
     } finally {
       setIsExecuting(false);
     }
-  }, [getStatementToExecute, tab.connectionId, tab.activeSchema]);
+  }, [getStatementToExecute, tab.id, tab.connectionId, tab.activeSchema, updateTab]);
 
   const executeScript = useCallback(async () => {
     const fullText = editorRef.current?.getModel()?.getValue() ?? sql;
     const statements = splitStatements(fullText);
     if (statements.length === 0) {
-      setError("No SQL statements to execute.");
+      const msg = "No SQL statements to execute.";
+      setError(msg);
+      updateTab?.(tab.id, { sqlError: msg });
       return;
     }
     setIsExecuting(true);
     setError(null);
     setScriptSummary(null);
+    updateTab?.(tab.id, { sqlError: null, sqlScriptSummary: null });
 
     let lastResult: QueryResult | null = null;
     let lastStatement = "";
@@ -399,6 +419,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
         totalDuration += res.durationMs;
         executedCount += 1;
       }
+      const summary = `Executed ${executedCount} statement${executedCount === 1 ? "" : "s"} in ${totalDuration} ms`;
       if (lastResult) {
         setResult(lastResult);
         setExecutedSql(lastStatement);
@@ -406,19 +427,24 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
         setSelectedRows(new Set());
         setSelectionAnchorRow(null);
       }
-      setScriptSummary(
-        `Executed ${executedCount} statement${executedCount === 1 ? "" : "s"} in ${totalDuration} ms`
-      );
+      setScriptSummary(summary);
+      updateTab?.(tab.id, {
+        ...(lastResult
+          ? { sqlResult: lastResult, sqlExecutedSql: lastStatement }
+          : {}),
+        sqlScriptSummary: summary,
+        sqlError: null,
+      });
     } catch (err) {
-      setError(
-        `Failed at statement #${executedCount + 1}: ${
-          err instanceof Error ? err.message : String(err)
-        }`
-      );
+      const msg = `Failed at statement #${executedCount + 1}: ${
+        err instanceof Error ? err.message : String(err)
+      }`;
+      setError(msg);
+      updateTab?.(tab.id, { sqlError: msg });
     } finally {
       setIsExecuting(false);
     }
-  }, [sql, tab.connectionId, tab.activeSchema]);
+  }, [sql, tab.id, tab.connectionId, tab.activeSchema, updateTab]);
 
   // Keep latest executeStatement ref for Monaco keybinding
   const executeStatementRef = useRef(executeStatement);
@@ -615,7 +641,12 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const handleClear = () => {
     setSql("");
     editorRef.current?.setValue("");
-    updateTab?.(tab.id, { sqlContent: "", dirty: true });
+    updateTab?.(tab.id, {
+      sqlContent: "",
+      dirty: true,
+      sqlError: null,
+      sqlScriptSummary: null,
+    });
     setError(null);
     setScriptSummary(null);
   };
@@ -1155,7 +1186,10 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
           </div>
           <button
             type="button"
-            onClick={() => setError(null)}
+            onClick={() => {
+              setError(null);
+              updateTab?.(tab.id, { sqlError: null });
+            }}
             className="p-0.5 rounded hover:bg-[#f75464]/20 shrink-0"
             aria-label="Dismiss error"
           >

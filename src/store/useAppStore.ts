@@ -247,9 +247,9 @@ interface AppState {
 let sqlCounter = 1;
 
 const ZOOM_STORAGE_KEY = "db-client-zoom";
-const THEME_STORAGE_KEY = "ferrolens-theme";
-const CUSTOM_THEMES_STORAGE_KEY = "ferrolens-custom-themes";
-const FOLDERS_STORAGE_KEY = "ferrolens-connection-folders";
+const THEME_STORAGE_KEY = "ferrolensdb-theme";
+const CUSTOM_THEMES_STORAGE_KEY = "ferrolensdb-custom-themes";
+const FOLDERS_STORAGE_KEY = "ferrolensdb-connection-folders";
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 2.0;
 const ZOOM_STEP = 0.1;
@@ -286,9 +286,9 @@ function saveFoldersToStorage(folders: string[]) {
 
 function loadInitialTheme(): string {
   try {
-    return localStorage.getItem(THEME_STORAGE_KEY) || "ferrolens-dark";
+    return localStorage.getItem(THEME_STORAGE_KEY) || "ferrolensdb-dark";
   } catch {
-    return "ferrolens-dark";
+    return "ferrolensdb-dark";
   }
 }
 
@@ -1867,7 +1867,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   removeCustomTheme: (themeId) => {
     const nextCustom = get().customThemes.filter((t) => t.id !== themeId);
     const nextThemeId =
-      get().themeId === themeId ? "ferrolens-dark" : get().themeId;
+      get().themeId === themeId ? "ferrolensdb-dark" : get().themeId;
     try {
       localStorage.setItem(
         CUSTOM_THEMES_STORAGE_KEY,

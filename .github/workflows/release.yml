@@ -110,16 +110,16 @@ jobs:
             elif [[ "$filename" == *.msi.sig ]]; then
               ext="msi.sig"
             fi
-            cp "$file" "$OUT_DIR/FerroLens_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.${ext}"
+            cp "$file" "$OUT_DIR/FerroLensDB_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.${ext}"
           done < <(find "$BUNDLE_DIR" -maxdepth 2 -type f \( -name "*.dmg" -o -name "*.app.tar.gz" -o -name "*.app.tar.gz.sig" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.AppImage.sig" -o -name "*.msi" -o -name "*.msi.sig" -o -name "*.exe" -o -name "*.exe.sig" \) -print0)
 
           # Record updater platform entry if a signed updater artifact was produced
           SIG_FILE=""
           for candidate in \
-            "$OUT_DIR/FerroLens_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.app.tar.gz.sig" \
-            "$OUT_DIR/FerroLens_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.AppImage.sig" \
-            "$OUT_DIR/FerroLens_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.exe.sig" \
-            "$OUT_DIR/FerroLens_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.msi.sig"; do
+            "$OUT_DIR/FerroLensDB_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.app.tar.gz.sig" \
+            "$OUT_DIR/FerroLensDB_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.AppImage.sig" \
+            "$OUT_DIR/FerroLensDB_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.exe.sig" \
+            "$OUT_DIR/FerroLensDB_${VERSION}_${{ matrix.platform_name }}_${{ matrix.arch_name }}.msi.sig"; do
             if [ -f "$candidate" ]; then
               SIG_FILE="$candidate"
               break
@@ -193,7 +193,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ github.ref_name }}
-          name: "FerroLens ${{ github.ref_name }}"
+          name: "FerroLensDB ${{ github.ref_name }}"
           body_path: release-body.md
           draft: true
           prerelease: false
