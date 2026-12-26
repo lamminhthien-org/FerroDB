@@ -13,6 +13,8 @@ pub enum DbEngine {
     Mysql,
     Sqlite,
     Redshift,
+    Mongodb,
+    Documentdb,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

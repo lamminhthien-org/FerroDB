@@ -68,9 +68,29 @@ const DB_TILES: DbTile[] = [
     accent: "text-rose-400 border-rose-500/40 bg-rose-500/10",
     description: "Cloud data warehouse (PostgreSQL wire-compatible)",
   },
+  {
+    engine: "mongodb",
+    title: "MongoDB",
+    driverId: "mongodb",
+    defaultPort: 27017,
+    categories: ["All", "Popular", "NoSQL"],
+    score: 94,
+    accent: "text-green-400 border-green-500/40 bg-green-500/10",
+    description: "Document database with Rustls TLS & SQL-script query support",
+  },
+  {
+    engine: "documentdb",
+    title: "Amazon DocumentDB",
+    driverId: "documentdb",
+    defaultPort: 27017,
+    categories: ["All", "Popular", "NoSQL", "Cloud"],
+    score: 90,
+    accent: "text-purple-400 border-purple-500/40 bg-purple-500/10",
+    description: "AWS DocumentDB (MongoDB-compatible) with built-in AWS CA SSL & SQL queries",
+  },
 ];
 
-const CATEGORIES = ["All", "Popular", "SQL", "Analytical", "Embedded"];
+const CATEGORIES = ["All", "Popular", "SQL", "NoSQL", "Cloud", "Analytical", "Embedded"];
 
 export function NewConnectionWizard() {
   const {
@@ -194,6 +214,8 @@ export function NewConnectionWizard() {
         ? "postgres"
         : tile.engine === "mysql"
         ? "mysql"
+        : tile.engine === "mongodb" || tile.engine === "documentdb"
+        ? "admin"
         : "dev"
     );
     setUsername(
@@ -201,7 +223,18 @@ export function NewConnectionWizard() {
         ? ""
         : tile.engine === "mysql"
         ? "root"
+        : tile.engine === "mongodb"
+        ? ""
+        : tile.engine === "documentdb"
+        ? "docdbadmin"
         : "postgres"
+    );
+    setSslMode(
+      tile.engine === "documentdb"
+        ? "verify-ca"
+        : tile.engine === "mongodb"
+        ? "disable"
+        : "prefer"
     );
     setTestResult(null);
   };
@@ -210,6 +243,13 @@ export function NewConnectionWizard() {
     const driverProperties: Record<string, string> = {};
     for (const row of propRows) {
       if (row.key.trim()) driverProperties[row.key.trim()] = row.value;
+    }
+    if (
+      connectBy === "url" &&
+      customUrl.trim() &&
+      (selectedEngine === "mongodb" || selectedEngine === "documentdb")
+    ) {
+      driverProperties["uri"] = customUrl.trim();
     }
     return {
       id: editingConnection?.id ?? `conn_${Date.now()}`,
@@ -308,6 +348,16 @@ export function NewConnectionWizard() {
     if (selectedEngine === "sqlite") {
       return `jdbc:sqlite:${database.trim() || "/path/to/database.db"}`;
     }
+    if (selectedEngine === "mongodb" || selectedEngine === "documentdb") {
+      const h = host.trim() || "localhost";
+      const p = port.trim() ? `:${port.trim()}` : ":27017";
+      const db = database.trim() ? `/${database.trim()}` : "/admin";
+      const params: string[] = [];
+      if (sslMode && sslMode !== "disable") params.push("tls=true");
+      if (selectedEngine === "documentdb") params.push("retryWrites=false");
+      const qs = params.length > 0 ? `?${params.join("&")}` : "";
+      return `mongodb://${h}${p}${db}${qs}`;
+    }
     const scheme =
       selectedEngine === "postgres"
         ? "jdbc:postgresql"
@@ -318,7 +368,7 @@ export function NewConnectionWizard() {
     const p = port.trim() ? `:${port.trim()}` : "";
     const db = database.trim() ? `/${database.trim()}` : "";
     return `${scheme}://${h}${p}${db}`;
-  }, [selectedEngine, host, port, database]);
+  }, [selectedEngine, host, port, database, sslMode]);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -666,9 +716,30 @@ export function NewConnectionWizard() {
                                   <option value="disable">disable</option>
                                   <option value="prefer">prefer</option>
                                   <option value="require">require</option>
+                                  {(selectedEngine === "mongodb" ||
+                                    selectedEngine === "documentdb") && (
+                                    <>
+                                      <option value="verify-ca">
+                                        verify-ca (Built-in AWS CA)
+                                      </option>
+                                      <option value="verify-full">
+                                        verify-full (Built-in AWS CA)
+                                      </option>
+                                      <option value="allow-invalid">
+                                        allow-invalid (Self-signed / Tunnel)
+                                      </option>
+                                    </>
+                                  )}
                                 </select>
                               </Field>
                             </div>
+                            {selectedEngine === "documentdb" && (
+                              <div className="text-[11px] text-purple-300/90 bg-purple-500/10 border border-purple-500/30 rounded px-2.5 py-1.5">
+                                AWS DocumentDB built-in global CA bundle &amp;{" "}
+                                <code className="text-purple-200">retryWrites=false</code>{" "}
+                                are enabled automatically.
+                              </div>
+                            )}
                           </>
                         )}
 

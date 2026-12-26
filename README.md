@@ -6,7 +6,8 @@ A fast, lightweight, native desktop data analytics, visualization, and database 
 
 ## Features
 
-- Multi-engine support: **PostgreSQL**, **MySQL**, and **SQLite**
+- Multi-engine support: **PostgreSQL**, **MySQL**, **SQLite**, **Amazon Redshift**, **MongoDB**, and **Amazon DocumentDB**
+- Built-in **Amazon DocumentDB** SSL support (embedded AWS Global CA bundle + automatic `retryWrites=false`) and **SQL-script query engine** for MongoDB/DocumentDB (`SELECT`, `JOIN`, `GROUP BY`, `HAVING`, `INSERT`, `UPDATE`, `DELETE`, DDL, `SHOW`/`DESCRIBE`, and native JSON commands)
 - Interactive SQL Editor with Monaco Editor, multi-result tabs, and split panes
 - Inline editable Data Grid with filtering, sorting, scroll-to-load-more (with loaded/total record count), and pending change previews
 - Export to **Excel (`.xlsx`)** and standalone **Styled HTML** with a visual **Block Config** conditional highlight rule builder (numeric/string/date conditions, `NULL`/`NOT NULL` checks, enum/constant color maps, JSON presets, and live preview)
@@ -15,6 +16,10 @@ A fast, lightweight, native desktop data analytics, visualization, and database 
 - Global Search across connected databases & Driver Manager
 
 ## Screenshots
+
+### MongoDB & Amazon DocumentDB (Built-in AWS CA SSL & SQL-Script Queries)
+![MongoDB and Amazon DocumentDB Connection Wizard](docs/screenshots/21-mongodb-documentdb-wizard.png)
+![Amazon DocumentDB Built-in AWS CA SSL Settings](docs/screenshots/22-aws-documentdb-ssl-settings.png)
 
 ### Multi-Database Data Grid & Scroll-to-Load-More
 ![Data Grid Scroll to Load More](docs/screenshots/10-pagination-load-more.png)

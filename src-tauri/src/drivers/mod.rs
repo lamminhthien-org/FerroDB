@@ -9,13 +9,14 @@ use crate::models::{DbEngine, DriverInfo, DriverStatus};
 const SQLX_POSTGRES_VERSION: &str = env!("FERROLENSDB_SQLX_POSTGRES_VERSION");
 const SQLX_MYSQL_VERSION: &str = env!("FERROLENSDB_SQLX_MYSQL_VERSION");
 const RUSQLITE_VERSION: &str = env!("FERROLENSDB_RUSQLITE_VERSION");
+const MONGODB_VERSION: &str = env!("FERROLENSDB_MONGODB_VERSION");
 
 /// Returns metadata for every built-in native Rust database driver.
 ///
 /// # Example
 /// ```
 /// let drivers = ferrolensdb_lib::drivers::list_drivers().unwrap();
-/// assert_eq!(drivers.len(), 4);
+/// assert_eq!(drivers.len(), 6);
 /// ```
 pub fn list_drivers() -> Result<Vec<DriverInfo>, String> {
     let sqlite_engine_version = rusqlite::version();
@@ -72,6 +73,30 @@ pub fn list_drivers() -> Result<Vec<DriverInfo>, String> {
             default_port: Some(5439),
             built_in_native: true,
         },
+        DriverInfo {
+            id: "mongodb".to_string(),
+            name: "MongoDB".to_string(),
+            engine: DbEngine::Mongodb,
+            category: "NoSQL".to_string(),
+            description: "Native async Rust MongoDB driver with Rustls TLS and SQL-script query translation (supports MongoDB Atlas & self-hosted)".to_string(),
+            crate_name: "mongodb".to_string(),
+            version: MONGODB_VERSION.to_string(),
+            status: DriverStatus::BuiltIn,
+            default_port: Some(27017),
+            built_in_native: true,
+        },
+        DriverInfo {
+            id: "documentdb".to_string(),
+            name: "Amazon DocumentDB".to_string(),
+            engine: DbEngine::Documentdb,
+            category: "NoSQL / Cloud".to_string(),
+            description: "Native async Rust MongoDB-compatible driver with built-in AWS DocumentDB global CA bundle, TLS, retryWrites=false, and SQL-script query support".to_string(),
+            crate_name: "mongodb".to_string(),
+            version: MONGODB_VERSION.to_string(),
+            status: DriverStatus::BuiltIn,
+            default_port: Some(27017),
+            built_in_native: true,
+        },
     ])
 }
 
@@ -82,7 +107,7 @@ mod tests {
     #[test]
     fn lists_all_native_rust_drivers_with_resolved_versions() {
         let drivers = list_drivers().expect("list_drivers should succeed");
-        assert_eq!(drivers.len(), 4);
+        assert_eq!(drivers.len(), 6);
         for drv in &drivers {
             assert!(drv.built_in_native);
             assert_eq!(drv.status, DriverStatus::BuiltIn);

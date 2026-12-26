@@ -33,3 +33,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+
+  mongo-test:
+    image: mongo:7
+    container_name: ferrodb-mongo-test
+    ports:
+      - "27019:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: testuser
+      MONGO_INITDB_ROOT_PASSWORD: testpass
+      MONGO_INITDB_DATABASE: ferrodb_test
+    volumes:
+      - ./seed/mongo_init.js:/docker-entrypoint-initdb.d/mongo_init.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

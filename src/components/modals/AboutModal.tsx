@@ -40,7 +40,7 @@ export const AboutModal: React.FC = () => {
               <div className="flex items-center gap-2">
                 <span className="text-base font-semibold text-white">FerroLensDB</span>
                 <span className="px-1.5 py-0.5 rounded bg-[#333337] border border-[#454545] text-[10px] font-mono text-[#cccccc]">
-                  v0.1.17
+                  v0.1.18
                 </span>
               </div>
               <p className="text-[#a6a6a6]">

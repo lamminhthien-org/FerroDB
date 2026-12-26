@@ -83,6 +83,10 @@ function getEngineColor(engine: string) {
       return "text-emerald-400";
     case "redshift":
       return "text-rose-400";
+    case "mongodb":
+      return "text-green-400";
+    case "documentdb":
+      return "text-purple-400";
     default:
       return "text-[#969696]";
   }

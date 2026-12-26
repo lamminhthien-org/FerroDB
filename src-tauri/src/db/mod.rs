@@ -4,6 +4,8 @@
 //! [`mysql::MysqlAdapter`], and [`sqlite::SqliteAdapter`], along with [`AppState`] for
 //! managing active connection pools, transaction modes, and query history.
 
+pub mod mongo_sql;
+pub mod mongodb;
 pub mod mysql;
 pub mod postgres;
 pub mod sqlite;
@@ -291,6 +293,10 @@ pub async fn create_adapter(config: &ConnectionConfig) -> Result<Arc<dyn Databas
         }
         DbEngine::Mysql => {
             let adapter = mysql::MysqlAdapter::connect(config).await?;
+            Ok(Arc::new(adapter))
+        }
+        DbEngine::Mongodb | DbEngine::Documentdb => {
+            let adapter = mongodb::MongoAdapter::connect(config).await?;
             Ok(Arc::new(adapter))
         }
     }

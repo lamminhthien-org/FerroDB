@@ -40,13 +40,14 @@ fn emit_driver_versions() {
 
     println!("cargo:rerun-if-changed={}", lock_path.display());
 
-    let targets = ["sqlx-postgres", "sqlx-mysql", "rusqlite"];
+    let targets = ["sqlx-postgres", "sqlx-mysql", "rusqlite", "mongodb"];
     let versions = extract_lock_versions(lock_path, &targets);
 
     let mappings = [
         ("sqlx-postgres", "FERROLENSDB_SQLX_POSTGRES_VERSION"),
         ("sqlx-mysql", "FERROLENSDB_SQLX_MYSQL_VERSION"),
         ("rusqlite", "FERROLENSDB_RUSQLITE_VERSION"),
+        ("mongodb", "FERROLENSDB_MONGODB_VERSION"),
     ];
 
     for (pkg, env_var) in mappings {

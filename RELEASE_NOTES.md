@@ -1,5 +1,18 @@
 # Release Notes
 
+## v0.1.18 (2026-12-26)
+
+### Features & Improvements
+- **MongoDB & Amazon DocumentDB Support**:
+  - Added native async Rust `mongodb` driver integration (`src-tauri/src/db/mongodb.rs`) with Rustls TLS, schema/collection introspection, inline DataGrid editing, pagination, sorting, filtering, and distinct value lookups.
+  - Added built-in **Amazon DocumentDB** SSL support with the embedded AWS Global CA bundle (`src-tauri/certs/aws-docdb-global-bundle.pem`) and automatic `retryWrites=false` configuration.
+  - Registered **MongoDB** and **Amazon DocumentDB** in the built-in Rust Driver Manager (`src-tauri/src/drivers/mod.rs`, `src-tauri/build.rs`), Connection Wizard (`NewConnectionWizard.tsx`), and Left Sidebar (`LeftSidebar.tsx`).
+- **SQL-to-MongoDB Query Engine**:
+  - Added `src-tauri/src/db/mongo_sql.rs` powered by `sqlparser` to translate standard SQL scripts (`SELECT`, `JOIN`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `OFFSET`, `INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`, `DROP TABLE`, `CREATE INDEX`, `SHOW TABLES`, `SHOW DATABASES`, `DESCRIBE`) and native JSON commands into MongoDB CRUD and Aggregation Pipeline operations.
+- **Documentation & Testing**:
+  - Added Docker MongoDB test service (`docker/docker-compose.test.yml`, `docker/seed/mongo_init.js`) and integration test suite (`src-tauri/tests/mongo_integration.rs`).
+  - Updated `README.md` with MongoDB and Amazon DocumentDB features and screenshots (`21-mongodb-documentdb-wizard.png`, `22-aws-documentdb-ssl-settings.png`).
+
 ## v0.1.17 (2026-12-26)
 
 ### UI & Branding Polish

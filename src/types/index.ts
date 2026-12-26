@@ -5,8 +5,14 @@
  * All IPC request/response payloads use camelCase JSON serialization (`#[serde(rename_all = "camelCase")]`).
  */
 
-/** Supported SQL database engine identifiers. */
-export type DbEngine = "postgres" | "mysql" | "sqlite" | "redshift";
+/** Supported database engine identifiers. */
+export type DbEngine =
+  | "postgres"
+  | "mysql"
+  | "sqlite"
+  | "redshift"
+  | "mongodb"
+  | "documentdb";
 
 export type TransactionMode = "auto" | "manual" | "smart";
 
