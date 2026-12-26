@@ -12,6 +12,7 @@ import {
   FileJson,
   FileCode,
   FileSpreadsheet,
+  BarChart3,
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -46,6 +47,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { resolveTheme } from "../../themes/themeCatalog";
 import { ChooseDatabaseSchemaModal } from "../modals/ChooseDatabaseSchemaModal";
 import { ExcelExportModal } from "../modals/ExcelExportModal";
+import { ChartPivotModal } from "../modals/ChartPivotModal";
 import { exportToHtmlFile } from "../../utils/exportData";
 import {
   buildSqlCompletions,
@@ -172,6 +174,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const [connMenuOpen, setConnMenuOpen] = useState(false);
   const [chooseDbModalOpen, setChooseDbModalOpen] = useState(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [chartModalOpen, setChartModalOpen] = useState(false);
   const [isSwitchingContext, setIsSwitchingContext] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [localSchemaMeta, setLocalSchemaMeta] = useState<SchemaMetadata | null>(
@@ -1114,6 +1117,16 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
           </button>
           <button
             type="button"
+            onClick={() => setChartModalOpen(true)}
+            disabled={!result || result.columns.length === 0}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-[#1e1f22] border border-[#393b40] text-[#dfe1e5] hover:border-sky-400 disabled:opacity-40 transition-colors"
+            title="Visualize results with Pivot & Auto Charts"
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-sky-400" />
+            Chart
+          </button>
+          <button
+            type="button"
             onClick={() => setExcelModalOpen(true)}
             disabled={!result || result.columns.length === 0}
             className="flex items-center gap-1 px-2 py-1 rounded bg-[#1e1f22] border border-[#393b40] text-[#dfe1e5] hover:border-emerald-400 disabled:opacity-40 transition-colors"
@@ -1785,6 +1798,17 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
         <ExcelExportModal
           isOpen={excelModalOpen}
           onClose={() => setExcelModalOpen(false)}
+          defaultName={tab.title || "query"}
+          columns={result.columns}
+          rows={result.rows}
+        />
+      )}
+
+      {/* Pivot & Multi-Chart Studio Modal */}
+      {chartModalOpen && result && (
+        <ChartPivotModal
+          isOpen={chartModalOpen}
+          onClose={() => setChartModalOpen(false)}
           defaultName={tab.title || "query"}
           columns={result.columns}
           rows={result.rows}

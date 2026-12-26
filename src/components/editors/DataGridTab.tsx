@@ -16,6 +16,7 @@ import {
   Download,
   FileCode2,
   FileSpreadsheet,
+  BarChart3,
   Filter,
   Grid,
   KeyRound,
@@ -42,6 +43,7 @@ import type {
   TableMetadata,
 } from "../../types";
 import { ExcelExportModal } from "../modals/ExcelExportModal";
+import { ChartPivotModal } from "../modals/ChartPivotModal";
 import { buildHtmlExport } from "../../utils/exportData";
 
 type CellVal = string | number | boolean | null;
@@ -409,6 +411,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [chartModalOpen, setChartModalOpen] = useState(false);
 
   const whereInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -2029,6 +2032,16 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               <button
                 onClick={() => {
                   setExportMenuOpen(false);
+                  setChartModalOpen(true);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer flex items-center gap-2 font-medium text-sky-300 hover:text-white"
+              >
+                <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+                <span>Chart &amp; Pivot Studio...</span>
+              </button>
+              <button
+                onClick={() => {
+                  setExportMenuOpen(false);
                   setExcelModalOpen(true);
                 }}
                 className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer flex items-center gap-2 font-medium text-emerald-300 hover:text-white"
@@ -2665,6 +2678,17 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
         <ExcelExportModal
           isOpen={excelModalOpen}
           onClose={() => setExcelModalOpen(false)}
+          defaultName={tableName}
+          columns={columns}
+          rows={baseRows}
+        />
+      )}
+
+      {/* Pivot & Multi-Chart Studio Modal */}
+      {chartModalOpen && (
+        <ChartPivotModal
+          isOpen={chartModalOpen}
+          onClose={() => setChartModalOpen(false)}
           defaultName={tableName}
           columns={columns}
           rows={baseRows}
