@@ -1,5 +1,11 @@
 # Release Notes
 
+## v0.1.17 (2026-12-26)
+
+### UI & Branding Polish
+- Updated the `FerroLensDB Classic` theme subtitle in `src/themes/themeCatalog.ts` to `"Default FerroLensDB dark"` to keep UI branding clean and neutral.
+- Synced the version badge in `AboutModal.tsx` to `v0.1.17`.
+
 ## v0.1.16 (2026-12-26)
 
 ### Performance & Backend Optimizations (Low-Spec / 2-Core / 8GB RAM Hardware)

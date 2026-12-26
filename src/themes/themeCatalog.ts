@@ -92,7 +92,7 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
   {
     id: "ferrolensdb-dark",
     name: "FerroLensDB Classic",
-    subtitle: "Default DBeaver / VS Code dark",
+    subtitle: "Default FerroLensDB dark",
     category: "dark",
     isLight: false,
     preview: { rail: "#252526", canvas: "#1e1e1e", bar: "#3c3c3c", accent: "#007acc", add: "#59a869", del: "#f75464" },
