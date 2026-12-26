@@ -1,6 +1,6 @@
-use ferrodb_lib::db::{create_adapter, DatabaseAdapter};
-use ferrodb_lib::drivers;
-use ferrodb_lib::models::{CellEdit, ConnectionConfig, DbEngine, DriverStatus};
+use ferrolens_lib::db::{create_adapter, DatabaseAdapter};
+use ferrolens_lib::drivers;
+use ferrolens_lib::models::{CellEdit, ConnectionConfig, DbEngine, DriverStatus};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;

@@ -83,6 +83,24 @@ export interface ExcelExportOptions {
   autoFitColumns: boolean;
   zebraStriping: boolean;
   blocks: HighlightBlock[];
+  columnHeaders?: Record<number, string>;
+}
+
+/**
+ * Resolves the display header name for a column at `colIdx`, falling back to
+ * the original `col.name` when no non-empty custom header is provided.
+ */
+export function resolveColumnHeader(
+  col: QueryColumn,
+  colIdx: number,
+  columnHeaders?: Record<number, string>
+): string {
+  const custom = columnHeaders?.[colIdx];
+  if (typeof custom === "string") {
+    const trimmed = custom.trim();
+    if (trimmed.length > 0) return trimmed;
+  }
+  return col.name;
 }
 
 export const COLOR_PRESETS: Array<{ name: string; bg: string; text: string }> = [
@@ -600,18 +618,19 @@ export function buildHtmlExport(params: {
   columns: QueryColumn[];
   rows: ExportCellValue[][];
   blocks?: HighlightBlock[];
+  columnHeaders?: Record<number, string>;
 }): string {
-  const { title, columns, rows, blocks = [] } = params;
+  const { title, columns, rows, blocks = [], columnHeaders } = params;
   const safeTitle = escapeHtml(title || "Export");
   const colIndexMap = blocks.length > 0 ? buildColumnIndexMap(columns) : undefined;
 
   const headerCells = columns
-    .map(
-      (col) =>
-        `<th><div>${escapeHtml(col.name)}</div>${
-          col.dataType ? `<span class="col-type">${escapeHtml(col.dataType)}</span>` : ""
-        }</th>`
-    )
+    .map((col, colIdx) => {
+      const displayName = resolveColumnHeader(col, colIdx, columnHeaders);
+      return `<th><div>${escapeHtml(displayName)}</div>${
+        col.dataType ? `<span class="col-type">${escapeHtml(col.dataType)}</span>` : ""
+      }</th>`;
+    })
     .join("");
 
   const bodyRows = rows
@@ -778,7 +797,7 @@ export async function buildExcelWorkbookBuffer(params: {
 }): Promise<Uint8Array<ArrayBuffer>> {
   const { columns, rows, options } = params;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "FerroDB";
+  workbook.creator = "FerroLens";
   workbook.created = new Date();
 
   const sheetName = sanitizeSheetName(options.sheetName);
@@ -788,7 +807,8 @@ export async function buildExcelWorkbookBuffer(params: {
 
   // Define columns
   worksheet.columns = columns.map((col, colIdx) => {
-    let width = Math.max(col.name.length + 4, 12);
+    const headerName = resolveColumnHeader(col, colIdx, options.columnHeaders);
+    let width = Math.max(headerName.length + 4, 12);
     if (options.autoFitColumns) {
       const sampleCount = Math.min(rows.length, 200);
       for (let r = 0; r < sampleCount; r++) {
@@ -799,7 +819,7 @@ export async function buildExcelWorkbookBuffer(params: {
       width = Math.min(width, 48);
     }
     return {
-      header: col.name,
+      header: headerName,
       key: `col_${colIdx}`,
       width,
     };
@@ -932,12 +952,14 @@ export function exportToHtmlFile(params: {
   columns: QueryColumn[];
   rows: ExportCellValue[][];
   blocks?: HighlightBlock[];
+  columnHeaders?: Record<number, string>;
 }): void {
   const html = buildHtmlExport({
     title: params.title,
     columns: params.columns,
     rows: params.rows,
     blocks: params.blocks,
+    columnHeaders: params.columnHeaders,
   });
   const finalName = ensureExtension(params.fileName, ".html");
   triggerFileDownload(html, finalName, "text/html;charset=utf-8;");

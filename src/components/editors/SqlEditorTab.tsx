@@ -33,6 +33,7 @@ import {
   FolderOpen,
   Bookmark,
   BookmarkCheck,
+  Highlighter,
 } from "lucide-react";
 import { api } from "../../api/tauri";
 import type {
@@ -50,9 +51,14 @@ import {
   buildSqlCompletions,
   resolveActiveSchemaName,
 } from "../../utils/sqlAutocomplete";
+import {
+  getMatchingWhereConditions,
+  parseWhereConditions,
+  type WhereCondition,
+} from "../../utils/whereHighlight";
 
 type ResultDock = "bottom" | "right" | "top" | "left";
-const RESULT_DRAG_MIME = "application/x-ferrodb-sql-result";
+const RESULT_DRAG_MIME = "application/x-ferrolens-sql-result";
 
 interface SqlEditorTabProps {
   tab: EditorTab;
@@ -142,6 +148,9 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     tab.sqlContent ?? "-- Write your SQL query here\nSELECT 1;\n"
   );
   const [result, setResult] = useState<QueryResult | null>(null);
+  const [executedSql, setExecutedSql] = useState<string>("");
+  const [whereHighlightEnabled, setWhereHighlightEnabled] = useState<boolean>(true);
+  const [disabledWhereIds, setDisabledWhereIds] = useState<Set<string>>(new Set());
   const [scriptSummary, setScriptSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isExecuting, setIsExecuting] = useState(false);
@@ -353,6 +362,8 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
         ? await api.executeSql(tab.connectionId, statement, tab.activeSchema)
         : await api.executeSql(tab.connectionId, statement);
       setResult(res);
+      setExecutedSql(statement);
+      setDisabledWhereIds(new Set());
       setSelectedRows(new Set());
       setSelectionAnchorRow(null);
     } catch (err) {
@@ -374,6 +385,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     setScriptSummary(null);
 
     let lastResult: QueryResult | null = null;
+    let lastStatement = "";
     let totalDuration = 0;
     let executedCount = 0;
 
@@ -383,11 +395,14 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
           ? await api.executeSql(tab.connectionId, stmt, tab.activeSchema)
           : await api.executeSql(tab.connectionId, stmt);
         lastResult = res;
+        lastStatement = stmt;
         totalDuration += res.durationMs;
         executedCount += 1;
       }
       if (lastResult) {
         setResult(lastResult);
+        setExecutedSql(lastStatement);
+        setDisabledWhereIds(new Set());
         setSelectedRows(new Set());
         setSelectionAnchorRow(null);
       }
@@ -862,6 +877,35 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     return [];
   }, [sortedSelectedRows, result]);
 
+  const whereConditions = useMemo(
+    () => parseWhereConditions(executedSql),
+    [executedSql]
+  );
+
+  const activeWhereConditions = useMemo(() => {
+    if (!whereHighlightEnabled) return [];
+    return whereConditions.filter((c) => !disabledWhereIds.has(c.id));
+  }, [whereHighlightEnabled, whereConditions, disabledWhereIds]);
+
+  const columnWhereMap = useMemo(() => {
+    const map = new Map<string, WhereCondition[]>();
+    for (const cond of activeWhereConditions) {
+      const existing = map.get(cond.column) ?? [];
+      existing.push(cond);
+      map.set(cond.column, existing);
+    }
+    return map;
+  }, [activeWhereConditions]);
+
+  const toggleWhereConditionId = useCallback((id: string) => {
+    setDisabledWhereIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const resultsPane = (
     <div
       tabIndex={0}
@@ -928,6 +972,27 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* WHERE Condition Highlight Toggle */}
+          {result && result.columns.length > 0 && whereConditions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setWhereHighlightEnabled((v) => !v)}
+              title={
+                whereHighlightEnabled
+                  ? "Disable WHERE condition cell highlighting"
+                  : "Enable WHERE condition cell highlighting"
+              }
+              className={`flex items-center gap-1 px-2 py-1 rounded border text-[11px] transition-colors cursor-pointer ${
+                whereHighlightEnabled
+                  ? "bg-amber-500/15 border-amber-500/45 text-amber-300 hover:bg-amber-500/25"
+                  : "bg-[#1e1f22] border-[#393b40] text-[#9da0a8] hover:text-[#dfe1e5]"
+              }`}
+            >
+              <Highlighter className="w-3 h-3" />
+              <span>WHERE ({whereConditions.length})</span>
+            </button>
+          )}
+
           {/* Grid / Column Record View Toggle */}
           {result && result.columns.length > 0 && (
             <div className="flex items-center rounded bg-[#1e1f22] border border-[#393b40] p-0.5">
@@ -1028,6 +1093,58 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
           </button>
         </div>
       </div>
+
+      {/* WHERE Condition Color Legend Bar */}
+      {result &&
+        result.columns.length > 0 &&
+        whereConditions.length > 0 &&
+        whereHighlightEnabled && (
+          <div
+            data-testid="where-highlight-legend"
+            className="flex items-center flex-wrap gap-1.5 px-2.5 py-1 bg-[#25272b] border-b border-[#393b40] text-[11px] shrink-0"
+          >
+            <span className="text-[#858585] font-medium mr-0.5 select-none">
+              WHERE:
+            </span>
+            {whereConditions.map((cond) => {
+              const isDisabled = disabledWhereIds.has(cond.id);
+              return (
+                <button
+                  key={cond.id}
+                  type="button"
+                  onClick={() => toggleWhereConditionId(cond.id)}
+                  title={
+                    isDisabled
+                      ? `Click to enable highlight for: ${cond.raw}`
+                      : `Click to hide highlight for: ${cond.raw}`
+                  }
+                  style={
+                    isDisabled
+                      ? undefined
+                      : {
+                          backgroundColor: cond.color.badgeBg,
+                          borderColor: cond.color.badgeBorder,
+                          color: cond.color.badgeText,
+                        }
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-mono text-[11px] transition-opacity cursor-pointer ${
+                    isDisabled
+                      ? "bg-[#1e1f22] border-[#393b40] text-[#6f737a] opacity-50 line-through"
+                      : "hover:opacity-90"
+                  }`}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: isDisabled ? "#6f737a" : cond.color.dot,
+                    }}
+                  />
+                  <span className="max-w-[240px] truncate">{cond.raw}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
       {/* Error Banner */}
       {error && (
@@ -1155,9 +1272,37 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
                       {recordRowIndices.map((rIdx) => {
                         const cell = result.rows[rIdx]?.[colIdx];
                         const isNull = cell === null || cell === undefined;
+                        const matchedConds = getMatchingWhereConditions(
+                          col.name,
+                          cell,
+                          activeWhereConditions
+                        );
+                        const primaryMatch = matchedConds[0];
                         return (
                           <td
                             key={rIdx}
+                            data-where-highlight={
+                              matchedConds.length > 0
+                                ? matchedConds.map((c) => c.id).join(",")
+                                : undefined
+                            }
+                            style={
+                              primaryMatch
+                                ? {
+                                    backgroundColor: primaryMatch.color.cellBg,
+                                    boxShadow: `inset 3px 0 0 ${primaryMatch.color.cellBorder}`,
+                                  }
+                                : undefined
+                            }
+                            title={
+                              matchedConds.length > 0
+                                ? `${isNull ? "NULL" : String(cell)} — WHERE: ${matchedConds
+                                    .map((c) => c.raw)
+                                    .join(" & ")}`
+                                : isNull
+                                ? "NULL"
+                                : String(cell)
+                            }
                             className="px-3 py-1.5 border-r border-[#393b40]/70 select-text whitespace-pre-wrap break-all"
                           >
                             {isNull ? (
@@ -1187,22 +1332,42 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
                 <th className="w-10 px-2 py-1.5 text-right text-[#6f737a] font-normal border-b border-r border-[#393b40] select-none">
                   #
                 </th>
-                {result.columns.map((col, idx) => (
-                  <th
-                    key={`${col.name}-${idx}`}
-                    className="px-2.5 py-1.5 text-left font-semibold text-[#dfe1e5] border-b border-r border-[#393b40] whitespace-nowrap"
-                    title={col.dataType}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span>{col.name}</span>
-                      {col.dataType && (
-                        <span className="text-[10px] font-normal text-[#6f737a]">
-                          {col.dataType}
-                        </span>
-                      )}
-                    </div>
-                  </th>
-                ))}
+                {result.columns.map((col, idx) => {
+                  const colConds = columnWhereMap.get(col.name.toLowerCase());
+                  return (
+                    <th
+                      key={`${col.name}-${idx}`}
+                      className="px-2.5 py-1.5 text-left font-semibold text-[#dfe1e5] border-b border-r border-[#393b40] whitespace-nowrap"
+                      title={
+                        colConds && colConds.length > 0
+                          ? `${col.dataType ? `${col.dataType} — ` : ""}WHERE: ${colConds
+                              .map((c) => c.raw)
+                              .join(", ")}`
+                          : col.dataType
+                      }
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {colConds && colConds.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 shrink-0">
+                            {colConds.map((c) => (
+                              <span
+                                key={c.id}
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: c.color.dot }}
+                              />
+                            ))}
+                          </span>
+                        )}
+                        <span>{col.name}</span>
+                        {col.dataType && (
+                          <span className="text-[10px] font-normal text-[#6f737a]">
+                            {col.dataType}
+                          </span>
+                        )}
+                      </div>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -1230,11 +1395,38 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
                     {result.columns.map((col, colIdx) => {
                       const cell = row[colIdx];
                       const isNull = cell === null || cell === undefined;
+                      const matchedConds = getMatchingWhereConditions(
+                        col.name,
+                        cell,
+                        activeWhereConditions
+                      );
+                      const primaryMatch = matchedConds[0];
                       return (
                         <td
                           key={`${rowIdx}-${col.name}-${colIdx}`}
+                          data-where-highlight={
+                            matchedConds.length > 0
+                              ? matchedConds.map((c) => c.id).join(",")
+                              : undefined
+                          }
+                          style={
+                            primaryMatch
+                              ? {
+                                  backgroundColor: primaryMatch.color.cellBg,
+                                  boxShadow: `inset 3px 0 0 ${primaryMatch.color.cellBorder}`,
+                                }
+                              : undefined
+                          }
                           className="px-2.5 py-1 border-b border-r border-[#393b40]/70 whitespace-nowrap max-w-[360px] truncate"
-                          title={isNull ? "NULL" : String(cell)}
+                          title={
+                            matchedConds.length > 0
+                              ? `${isNull ? "NULL" : String(cell)} — WHERE: ${matchedConds
+                                  .map((c) => c.raw)
+                                  .join(" & ")}`
+                              : isNull
+                              ? "NULL"
+                              : String(cell)
+                          }
                         >
                           {isNull ? (
                             <span className="italic text-[#6f737a] bg-[#2b2d30] px-1 py-0.5 rounded text-[11px]">

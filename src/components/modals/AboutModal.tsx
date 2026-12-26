@@ -18,7 +18,7 @@ export const AboutModal: React.FC = () => {
         <div className="flex items-center justify-between px-4 py-3 bg-[#2d2d30] border-b border-[#3c3c3c]">
           <div className="flex items-center gap-2">
             <Info className="w-4 h-4 text-[#3794ff]" />
-            <h2 className="text-sm font-semibold text-white">About FerroDB</h2>
+            <h2 className="text-sm font-semibold text-white">About FerroLens</h2>
           </div>
           <button
             onClick={() => setModal("about", false)}
@@ -38,14 +38,14 @@ export const AboutModal: React.FC = () => {
             </div>
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="text-base font-semibold text-white">FerroDB</span>
+                <span className="text-base font-semibold text-white">FerroLens</span>
                 <span className="px-1.5 py-0.5 rounded bg-[#333337] border border-[#454545] text-[10px] font-mono text-[#cccccc]">
-                  v0.1.0
+                  v0.1.14
                 </span>
               </div>
               <p className="text-[#a6a6a6]">
-                A fast, lightweight, native desktop database client built with Rust,
-                Tauri v2, and React.
+                A fast, lightweight, native desktop data analytics, visualization,
+                and database workspace built with Rust, Tauri v2, and React.
               </p>
             </div>
           </div>
@@ -56,7 +56,7 @@ export const AboutModal: React.FC = () => {
               UI Reference &amp; Attribution
             </div>
             <p className="text-[#cccccc]">
-              FerroDB&apos;s workspace layout and user interface workflow are inspired
+              FerroLens&apos;s workspace layout and user interface workflow are inspired
               by{" "}
               <a
                 href="https://github.com/dbeaver/dbeaver"
@@ -81,7 +81,7 @@ export const AboutModal: React.FC = () => {
               </a>
             </p>
             <p className="text-[#858585] text-[11px]">
-              FerroDB is an independent, clean-room implementation written from
+              FerroLens is an independent, clean-room implementation written from
               scratch. It is not affiliated with, endorsed by, or sponsored by
               DBeaver Corp, and does not include any DBeaver source code,
               trademarks, or brand assets.

@@ -1,8 +1,8 @@
 use crate::models::{DbEngine, DriverInfo, DriverStatus};
 
-const SQLX_POSTGRES_VERSION: &str = env!("FERRODB_SQLX_POSTGRES_VERSION");
-const SQLX_MYSQL_VERSION: &str = env!("FERRODB_SQLX_MYSQL_VERSION");
-const RUSQLITE_VERSION: &str = env!("FERRODB_RUSQLITE_VERSION");
+const SQLX_POSTGRES_VERSION: &str = env!("FERROLENS_SQLX_POSTGRES_VERSION");
+const SQLX_MYSQL_VERSION: &str = env!("FERROLENS_SQLX_MYSQL_VERSION");
+const RUSQLITE_VERSION: &str = env!("FERROLENS_RUSQLITE_VERSION");
 
 pub fn list_drivers() -> Result<Vec<DriverInfo>, String> {
     let sqlite_engine_version = rusqlite::version();

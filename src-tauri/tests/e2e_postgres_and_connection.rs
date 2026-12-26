@@ -1,6 +1,6 @@
-use ferrodb_lib::db::postgres::PostgresAdapter;
-use ferrodb_lib::db::DatabaseAdapter;
-use ferrodb_lib::models::{ConnectionConfig, DbEngine};
+use ferrolens_lib::db::postgres::PostgresAdapter;
+use ferrolens_lib::db::DatabaseAdapter;
+use ferrolens_lib::models::{ConnectionConfig, DbEngine};
 
 fn pg_test_config() -> ConnectionConfig {
     ConnectionConfig {

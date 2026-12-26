@@ -8,6 +8,7 @@ import {
   evaluateCondition,
   parseHighlightBlocksJson,
   resolveCellHighlight,
+  resolveColumnHeader,
   sanitizeCssColor,
   sanitizeSheetName,
   toExcelArgb,
@@ -295,6 +296,74 @@ describe("exportData engine (ExcelJS + HTML + Highlight Blocks)", () => {
     expect(normalized[0].type).toBe("condition");
     expect(normalized[0].column).toBe("age");
   });
+
+  it("applies custom column headers to Excel and HTML exports while keeping highlight rules working", async () => {
+    const blocks: HighlightBlock[] = [
+      {
+        id: "cond_age",
+        type: "condition",
+        enabled: true,
+        column: "age",
+        operator: ">",
+        value: "7",
+        scope: "cell",
+        style: { bgColor: "#FEF08A", textColor: "#713F12", bold: true },
+      },
+    ];
+    const columnHeaders: Record<number, string> = {
+      1: "Họ và tên",
+      2: "  Tuổi  ",
+      3: "   ", // whitespace falls back to original name
+      4: "<b>Ghi chú</b>",
+    };
+
+    expect(resolveColumnHeader(studentColumns[1], 1, columnHeaders)).toBe("Họ và tên");
+    expect(resolveColumnHeader(studentColumns[2], 2, columnHeaders)).toBe("Tuổi");
+    expect(resolveColumnHeader(studentColumns[3], 3, columnHeaders)).toBe("status");
+
+    // Excel export uses custom headers & still applies highlight rule on original "age" column
+    const bytes = await buildExcelWorkbookBuffer({
+      columns: studentColumns,
+      rows: studentRows,
+      options: {
+        fileName: "students_custom.xlsx",
+        sheetName: "Students",
+        includeHeaderStyle: true,
+        freezeHeader: true,
+        autoFilter: true,
+        autoFitColumns: true,
+        zebraStriping: false,
+        blocks,
+        columnHeaders,
+      },
+    });
+    const loaded = new ExcelJS.Workbook();
+    await loaded.xlsx.load(bytes.buffer as ArrayBuffer);
+    const sheet = loaded.getWorksheet("Students")!;
+    expect(sheet.getRow(1).getCell(1).value).toBe("id");
+    expect(sheet.getRow(1).getCell(2).value).toBe("Họ và tên");
+    expect(sheet.getRow(1).getCell(3).value).toBe("Tuổi");
+    expect(sheet.getRow(1).getCell(4).value).toBe("status");
+    expect(sheet.getRow(1).getCell(5).value).toBe("<b>Ghi chú</b>");
+    // Alice's age (10 > 7) is still highlighted despite header rename
+    expect((sheet.getRow(2).getCell(3).fill as ExcelJS.FillPattern).fgColor?.argb).toBe(
+      "FFFEF08A"
+    );
+
+    // HTML export uses custom headers (escaped) & preserves highlights
+    const html = buildHtmlExport({
+      title: "Students",
+      columns: studentColumns,
+      rows: studentRows,
+      blocks,
+      columnHeaders,
+    });
+    expect(html).toContain("<div>Họ và tên</div>");
+    expect(html).toContain("<div>Tuổi</div>");
+    expect(html).toContain("<div>status</div>");
+    expect(html).toContain("<div>&lt;b&gt;Ghi chú&lt;/b&gt;</div>");
+    expect(html).toContain("background-color:#FEF08A");
+  });
 });
 
 describe("ExcelExportModal UI", () => {
@@ -366,5 +435,47 @@ describe("ExcelExportModal UI", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets users inline-rename column headers in Live Preview and reset them", async () => {
+    const onClose = vi.fn();
+    render(
+      <ExcelExportModal
+        isOpen={true}
+        onClose={onClose}
+        defaultName="students"
+        columns={studentColumns}
+        rows={studentRows}
+      />
+    );
+
+    // Click 'name' header in Live Preview to edit inline
+    fireEvent.click(screen.getByRole("button", { name: "Rename column name" }));
+    const nameInput = screen.getByLabelText("Edit column header name");
+    fireEvent.change(nameInput, { target: { value: "Student Name" } });
+    fireEvent.keyDown(nameInput, { key: "Tab" });
+
+    // Tab should commit 'Student Name' and move focus to editing 'age'
+    expect(screen.getByText("Student Name")).toBeInTheDocument();
+    const ageInput = screen.getByLabelText("Edit column header age");
+    fireEvent.change(ageInput, { target: { value: "Tuổi" } });
+    fireEvent.keyDown(ageInput, { key: "Enter" });
+
+    expect(screen.getByText("Tuổi")).toBeInTheDocument();
+    expect(screen.getByText("2 renamed")).toBeInTheDocument();
+
+    // Pressing Escape while editing cancels edit without closing modal
+    fireEvent.click(screen.getByRole("button", { name: "Rename column status" }));
+    const statusInput = screen.getByLabelText("Edit column header status");
+    fireEvent.change(statusInput, { target: { value: "Temp" } });
+    fireEvent.keyDown(statusInput, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText("Temp")).not.toBeInTheDocument();
+
+    // Reset names restores all original headers
+    fireEvent.click(screen.getByRole("button", { name: /Reset names/i }));
+    expect(screen.queryByText("Student Name")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tuổi")).not.toBeInTheDocument();
+    expect(screen.queryByText(/renamed/i)).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
-use ferrodb_lib::db::postgres::PostgresAdapter;
-use ferrodb_lib::db::DatabaseAdapter;
-use ferrodb_lib::models::{
+use ferrolens_lib::db::postgres::PostgresAdapter;
+use ferrolens_lib::db::DatabaseAdapter;
+use ferrolens_lib::models::{
     ConnectionConfig, CreateRoleRequest, DbEngine, RolePermissionGrant,
     RolePermissionUpdateRequest, UpdateRoleRequest,
 };

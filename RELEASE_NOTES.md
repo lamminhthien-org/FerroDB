@@ -1,5 +1,22 @@
 # Release Notes
 
+## v0.1.14 (2026-12-26)
+
+### Rebranding & Visual Identity
+- **Rebrand to FerroLens**:
+  - Renamed the application from **FerroDB** to **FerroLens** across `package.json`, `Cargo.toml` (`ferrolens` / `ferrolens_lib`), `tauri.conf.json` (`com.ferrolens.app`), GitHub release workflows, `README.md`, `index.html`, `AboutModal`, `TopToolbar`, and theme/export metadata.
+  - Added the new **FerroLens** brand logo (`src/assets/ferrolens-logo.svg`, `src-tauri/icons/app-icon.svg`) and regenerated all desktop & mobile application icons.
+
+### Features & Improvements
+- **SQL `WHERE` Condition Cell Highlighting**:
+  - Added `whereHighlight.ts` to parse SQL `WHERE` conditions (`=`, `!=`, `<>`, `>`, `>=`, `<`, `<=`, `LIKE`, `ILIKE`, `NOT LIKE`, `NOT ILIKE`, `IN`, `NOT IN`, `BETWEEN`, `NOT BETWEEN`, `IS NULL`, `IS NOT NULL`) and highlight matching cells with distinct color-coded accents and interactive legend badges in both **DataGridTab** and **SqlEditorTab**.
+- **Custom Column Header Renaming in Excel & HTML Export**:
+  - Added support for customizing exported column header names (`columnHeaders`, `resolveColumnHeader`) in `ExcelExportModal` and `exportData.ts` for both Excel (`.xlsx`) and standalone Styled HTML exports.
+
+### Testing
+- Added `where_highlight.test.tsx` and expanded `export_excel_and_html.test.tsx` and `ui_editors_and_grid.test.tsx`.
+- Verified TypeScript compilation (`tsc --noEmit`), frontend build (`pnpm build`), Rust backend compilation (`cargo check`), and full Vitest suite (52 tests passing across 7 suites).
+
 ## v0.1.13 (2026-12-26)
 
 ### UI & UX Improvements

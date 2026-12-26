@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   flexRender,
   getCoreRowModel,
@@ -46,6 +46,44 @@ import { buildHtmlExport } from "../../utils/exportData";
 
 type CellVal = string | number | boolean | null;
 type ViewMode = "grid" | "text" | "record";
+
+const VIEWPORT_MENU_PADDING = 8;
+const HEADER_MENU_FALLBACK_WIDTH = 224;
+const HEADER_MENU_FALLBACK_HEIGHT = 320;
+const CONTEXT_MENU_FALLBACK_WIDTH = 208;
+const CONTEXT_MENU_FALLBACK_HEIGHT = 240;
+const CONTEXT_SUBMENU_MAX_WIDTH = 192;
+
+function computeFloatingMenuPosition(
+  anchor: { x: number; y: number; anchorRight?: number; anchorTop?: number },
+  menuWidth: number,
+  menuHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  padding = VIEWPORT_MENU_PADDING
+): { left: number; top: number } {
+  const maxLeft = Math.max(padding, viewportWidth - menuWidth - padding);
+  let left = anchor.x;
+  if (left + menuWidth > viewportWidth - padding) {
+    left =
+      anchor.anchorRight !== undefined
+        ? anchor.anchorRight - menuWidth
+        : maxLeft;
+  }
+  left = Math.max(padding, Math.min(left, maxLeft));
+
+  const maxTop = Math.max(padding, viewportHeight - menuHeight - padding);
+  let top = anchor.y;
+  if (top + menuHeight > viewportHeight - padding) {
+    top =
+      anchor.anchorTop !== undefined
+        ? anchor.anchorTop - menuHeight - 2
+        : maxTop;
+  }
+  top = Math.max(padding, Math.min(top, maxTop));
+
+  return { left, top };
+}
 
 interface EditableCellInputProps {
   initialValue: string;
@@ -318,14 +356,27 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [valueFormat, setValueFormat] = useState<"text" | "json">("text");
 
   // Menus & Modals
-  const [headerMenu, setHeaderMenu] = useState<{ colName: string; x: number; y: number } | null>(
-    null
-  );
+  const [headerMenu, setHeaderMenu] = useState<{
+    colName: string;
+    x: number;
+    y: number;
+    anchorRight?: number;
+    anchorTop?: number;
+  } | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const [headerMenuPos, setHeaderMenuPos] = useState<{ left: number; top: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     rowIndex: number;
     colIndex: number;
     x: number;
     y: number;
+  } | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const [contextMenuPos, setContextMenuPos] = useState<{
+    left: number;
+    top: number;
+    submenuLeft: boolean;
+    submenuUp: boolean;
   } | null>(null);
   const [activeSubmenu, setActiveSubmenu] = useState<
     "advancedCopy" | "filter" | "edit" | "layout" | null
@@ -447,6 +498,59 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
     }, autoRefreshSec * 1000);
     return () => clearInterval(id);
   }, [autoRefreshSec, fetchData]);
+
+  // Keep floating header menu inside viewport
+  useLayoutEffect(() => {
+    if (!headerMenu) {
+      setHeaderMenuPos(null);
+      return;
+    }
+    const updatePosition = () => {
+      const el = headerMenuRef.current;
+      const width = el?.offsetWidth || HEADER_MENU_FALLBACK_WIDTH;
+      const height = el?.offsetHeight || HEADER_MENU_FALLBACK_HEIGHT;
+      setHeaderMenuPos(
+        computeFloatingMenuPosition(
+          headerMenu,
+          width,
+          height,
+          window.innerWidth,
+          window.innerHeight
+        )
+      );
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    return () => window.removeEventListener("resize", updatePosition);
+  }, [headerMenu]);
+
+  // Keep floating cell context menu and its submenus inside viewport
+  useLayoutEffect(() => {
+    if (!contextMenu) {
+      setContextMenuPos(null);
+      return;
+    }
+    const updatePosition = () => {
+      const el = contextMenuRef.current;
+      const width = el?.offsetWidth || CONTEXT_MENU_FALLBACK_WIDTH;
+      const height = el?.offsetHeight || CONTEXT_MENU_FALLBACK_HEIGHT;
+      const pos = computeFloatingMenuPosition(
+        contextMenu,
+        width,
+        height,
+        window.innerWidth,
+        window.innerHeight
+      );
+      const submenuLeft =
+        pos.left + width + CONTEXT_SUBMENU_MAX_WIDTH > window.innerWidth - VIEWPORT_MENU_PADDING;
+      const submenuUp =
+        pos.top + height + 120 > window.innerHeight - VIEWPORT_MENU_PADDING;
+      setContextMenuPos({ ...pos, submenuLeft, submenuUp });
+    };
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    return () => window.removeEventListener("resize", updatePosition);
+  }, [contextMenu]);
 
   // Close menus on global click
   useEffect(() => {
@@ -869,7 +973,13 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               onClick={(e) => {
                 e.stopPropagation();
                 const rect = e.currentTarget.getBoundingClientRect();
-                setHeaderMenu({ colName: col.name, x: rect.left, y: rect.bottom + 2 });
+                setHeaderMenu({
+                  colName: col.name,
+                  x: rect.left,
+                  y: rect.bottom + 2,
+                  anchorRight: rect.right,
+                  anchorTop: rect.top,
+                });
               }}
               className="p-0.5 rounded opacity-50 group-hover:opacity-100 hover:bg-[#393b40] cursor-pointer"
               title="Column options"
@@ -1885,10 +1995,21 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
       </div>
 
       {/* Column Header Dropdown Menu */}
-      {headerMenu && (
+      {headerMenu && (() => {
+        const pos =
+          headerMenuPos ??
+          computeFloatingMenuPosition(
+            headerMenu,
+            HEADER_MENU_FALLBACK_WIDTH,
+            HEADER_MENU_FALLBACK_HEIGHT,
+            window.innerWidth,
+            window.innerHeight
+          );
+        return (
         <div
-          style={{ left: headerMenu.x, top: headerMenu.y }}
-          className="fixed w-56 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 text-xs z-50"
+          ref={headerMenuRef}
+          style={{ left: pos.left, top: pos.top }}
+          className="fixed w-56 max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 text-xs z-50"
         >
           <button
             onClick={() => {
@@ -1922,7 +2043,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             <button
               key={op}
               onClick={() => applyQuickFilter(headerMenu.colName, op)}
-              className="w-full text-left pl-5 pr-3 py-1 hover:bg-[#3574f0] cursor-pointer font-mono"
+              className="w-full text-left pl-5 pr-3 py-1 hover:bg-[#3574f0] cursor-pointer font-mono truncate"
             >
               {headerMenu.colName} {op} ...
             </button>
@@ -1949,13 +2070,35 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             Remove all filters/orderings
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {/* Right-Click Cell Context Menu */}
-      {contextMenu && (
+      {contextMenu && (() => {
+        const pos =
+          contextMenuPos ?? {
+            ...computeFloatingMenuPosition(
+              contextMenu,
+              CONTEXT_MENU_FALLBACK_WIDTH,
+              CONTEXT_MENU_FALLBACK_HEIGHT,
+              window.innerWidth,
+              window.innerHeight
+            ),
+            submenuLeft:
+              contextMenu.x + CONTEXT_MENU_FALLBACK_WIDTH + CONTEXT_SUBMENU_MAX_WIDTH >
+              window.innerWidth - VIEWPORT_MENU_PADDING,
+            submenuUp:
+              contextMenu.y + CONTEXT_MENU_FALLBACK_HEIGHT + 120 >
+              window.innerHeight - VIEWPORT_MENU_PADDING,
+          };
+        const submenuPositionClass = `${pos.submenuLeft ? "right-full" : "left-full"} ${
+          pos.submenuUp ? "bottom-0" : "top-0"
+        }`;
+        return (
         <div
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          className="fixed w-52 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 text-xs z-50"
+          ref={contextMenuRef}
+          style={{ left: pos.left, top: pos.top }}
+          className="fixed w-52 max-w-[calc(100vw-16px)] bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 text-xs z-50"
         >
           <button
             onClick={() => {
@@ -1977,7 +2120,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               <ChevronRight className="w-3 h-3" />
             </div>
             {activeSubmenu === "advancedCopy" && (
-              <div className="absolute left-full top-0 w-36 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50">
+              <div className={`absolute ${submenuPositionClass} w-36 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50`}>
                 {(["csv", "json", "sql", "markdown", "html", "xml", "txt"] as const).map((fmt) => (
                   <button
                     key={fmt}
@@ -2012,7 +2155,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               <ChevronRight className="w-3 h-3" />
             </div>
             {activeSubmenu === "filter" && (
-              <div className="absolute left-full top-0 w-48 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50">
+              <div className={`absolute ${submenuPositionClass} w-48 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50`}>
                 {(["=", "<>", ">", "<", "LIKE"] as const).map((op) => (
                   <button
                     key={op}
@@ -2061,7 +2204,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               <ChevronRight className="w-3 h-3" />
             </div>
             {activeSubmenu === "edit" && (
-              <div className="absolute left-full top-0 w-48 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50">
+              <div className={`absolute ${submenuPositionClass} w-48 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50`}>
                 <button
                   onClick={() => startEditing(contextMenu.rowIndex, contextMenu.colIndex)}
                   className="w-full text-left px-3 py-1 hover:bg-[#3574f0] cursor-pointer"
@@ -2131,7 +2274,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
               <ChevronRight className="w-3 h-3" />
             </div>
             {activeSubmenu === "layout" && (
-              <div className="absolute left-full top-0 w-44 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50">
+              <div className={`absolute ${submenuPositionClass} w-44 bg-[#2b2d30] border border-[#393b40] rounded shadow-2xl py-1 z-50`}>
                 {(
                   [
                     { id: "record", label: "Record" },
@@ -2177,7 +2320,8 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             Refresh
           </button>
         </div>
-      )}
+        );
+      })()}
 
       {/* Filter by Value Modal */}
       {filterModalCol && (

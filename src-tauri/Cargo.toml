@@ -1,13 +1,13 @@
 [package]
-name = "ferrodb"
-version = "0.1.13"
-description = "Fast native database client built with Rust and Tauri"
-authors = ["FerroDB Contributors"]
+name = "ferrolens"
+version = "0.1.14"
+description = "Fast native data analytics, visualization, and database workspace built with Rust and Tauri"
+authors = ["FerroLens Contributors"]
 license = "Apache-2.0"
 edition = "2021"
 
 [lib]
-name = "ferrodb_lib"
+name = "ferrolens_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

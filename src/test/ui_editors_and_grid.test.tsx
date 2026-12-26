@@ -569,6 +569,79 @@ describe("DataGridTab UI E2E", () => {
       );
     });
   });
+
+  it("clamps column header dropdown and cell context menu within the viewport near the right edge", async () => {
+    const origInnerWidth = window.innerWidth;
+    const origInnerHeight = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { value: 600, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 500, configurable: true });
+
+    try {
+      const user = userEvent.setup();
+      render(
+        <DataGridTab
+          connectionId="conn-1"
+          tableName="users"
+          metadata={sampleTableMetadata}
+        />
+      );
+
+      await screen.findByText("bob@example.com");
+
+      // Click the last column's filter button positioned near the right edge
+      const filterButtons = screen.getAllByTitle("Column options");
+      const lastFilterBtn = filterButtons[filterButtons.length - 1];
+      vi.spyOn(lastFilterBtn, "getBoundingClientRect").mockReturnValue({
+        left: 560,
+        right: 580,
+        top: 100,
+        bottom: 120,
+        width: 20,
+        height: 20,
+        x: 560,
+        y: 100,
+        toJSON: () => ({}),
+      });
+
+      await user.click(lastFilterBtn);
+
+      const orderAscBtn = await screen.findByRole("button", {
+        name: /Order by email ASC/i,
+      });
+      const headerMenuEl = orderAscBtn.parentElement as HTMLElement;
+      const leftPx = parseFloat(headerMenuEl.style.left);
+      // Menu width is 224px (w-56); with viewport 600px, left + 224 must stay <= 592
+      expect(leftPx).toBeLessThanOrEqual(600 - 224 - 8);
+      expect(leftPx).toBeGreaterThanOrEqual(8);
+
+      // Right-click a cell near the right edge and verify context menu clamping & left-opening submenu
+      const cell = screen.getByText("bob@example.com");
+      fireEvent.contextMenu(cell, { clientX: 570, clientY: 120 });
+
+      const copyBtn = await screen.findByRole("button", { name: /^Copy$/i });
+      const ctxMenuEl = copyBtn.parentElement as HTMLElement;
+      const ctxLeftPx = parseFloat(ctxMenuEl.style.left);
+      // Context menu width is 208px (w-52); left + 208 must stay <= 592
+      expect(ctxLeftPx).toBeLessThanOrEqual(600 - 208 - 8);
+      expect(ctxLeftPx).toBeGreaterThanOrEqual(8);
+
+      // Hover "Filter" submenu and verify it opens to the left (right-full)
+      fireEvent.mouseEnter(screen.getByText("Filter").parentElement as HTMLElement);
+      const filterSubItem = await screen.findByRole("button", {
+        name: /Filter by value\.\.\./i,
+      });
+      expect(filterSubItem.parentElement?.className).toContain("right-full");
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        value: origInnerWidth,
+        configurable: true,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        value: origInnerHeight,
+        configurable: true,
+      });
+    }
+  });
 });
 
 describe("TablePropertiesTab UI E2E", () => {

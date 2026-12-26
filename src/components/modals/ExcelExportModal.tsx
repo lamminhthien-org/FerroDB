@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   X,
   Plus,
@@ -16,6 +16,8 @@ import {
   Loader2,
   Eye,
   Check,
+  Pencil,
+  RotateCcw,
 } from "lucide-react";
 import type { QueryColumn } from "../../types";
 import {
@@ -26,6 +28,7 @@ import {
   exportToHtmlFile,
   parseHighlightBlocksJson,
   resolveCellHighlight,
+  resolveColumnHeader,
   sanitizeSheetName,
   type ConditionBlock,
   type ConditionOperator,
@@ -174,9 +177,17 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [detectNotice, setDetectNotice] = useState<Record<string, string>>({});
+  const [customHeaders, setCustomHeaders] = useState<Record<number, string>>({});
+  const [editingColIdx, setEditingColIdx] = useState<number | null>(null);
+  const [editingValue, setEditingValue] = useState("");
+  const skipBlurCommitRef = useRef(false);
 
   const firstCol = columns[0]?.name ?? "";
   const colIndexMap = useMemo(() => buildColumnIndexMap(columns), [columns]);
+  const renamedCount = useMemo(
+    () => Object.keys(customHeaders).length,
+    [customHeaders]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -184,18 +195,25 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
     setSheetName(sanitizeSheetName(baseName));
     setExportError(null);
     setJsonError(null);
+    setCustomHeaders({});
+    setEditingColIdx(null);
+    setEditingValue("");
   }, [isOpen, baseName]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (editingColIdx !== null) {
+          setEditingColIdx(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, editingColIdx]);
 
   const previewRows = useMemo(() => rows.slice(0, 8), [rows]);
 
@@ -381,6 +399,55 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
     }
   };
 
+  const applyHeaderEdit = (
+    prev: Record<number, string>,
+    colIdx: number,
+    rawVal: string
+  ): Record<number, string> => {
+    const col = columns[colIdx];
+    if (!col) return prev;
+    const trimmed = rawVal.trim();
+    const next = { ...prev };
+    if (!trimmed || trimmed === col.name) {
+      delete next[colIdx];
+    } else {
+      next[colIdx] = trimmed;
+    }
+    return next;
+  };
+
+  const startEditingHeader = (colIdx: number) => {
+    const col = columns[colIdx];
+    if (!col) return;
+    skipBlurCommitRef.current = false;
+    setEditingColIdx(colIdx);
+    setEditingValue(resolveColumnHeader(col, colIdx, customHeaders));
+  };
+
+  const commitEditingHeader = (colIdx: number, rawVal: string) => {
+    setCustomHeaders((prev) => applyHeaderEdit(prev, colIdx, rawVal));
+    setEditingColIdx(null);
+  };
+
+  const cancelEditingHeader = () => {
+    skipBlurCommitRef.current = true;
+    setEditingColIdx(null);
+  };
+
+  const resetAllCustomHeaders = () => {
+    skipBlurCommitRef.current = true;
+    setCustomHeaders({});
+    setEditingColIdx(null);
+  };
+
+  const getEffectiveColumnHeaders = (): Record<number, string> | undefined => {
+    const effective =
+      editingColIdx !== null
+        ? applyHeaderEdit(customHeaders, editingColIdx, editingValue)
+        : customHeaders;
+    return Object.keys(effective).length > 0 ? effective : undefined;
+  };
+
   const handleExportExcel = async () => {
     setExportError(null);
     setExporting(true);
@@ -397,6 +464,7 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
           autoFitColumns,
           zebraStriping,
           blocks,
+          columnHeaders: getEffectiveColumnHeaders(),
         },
       });
       onClose();
@@ -416,6 +484,7 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
         columns,
         rows,
         blocks,
+        columnHeaders: getEffectiveColumnHeaders(),
       });
       onClose();
     } catch (err) {
@@ -764,7 +833,9 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
                           >
                             {columns.map((c, cIdx) => (
                               <option key={`${c.name}-${cIdx}`} value={c.name}>
-                                {c.name}
+                                {customHeaders[cIdx]
+                                  ? `${c.name} (${customHeaders[cIdx]})`
+                                  : c.name}
                               </option>
                             ))}
                           </select>
@@ -874,7 +945,9 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
                             <option value="*">Any column (*)</option>
                             {columns.map((c, cIdx) => (
                               <option key={`${c.name}-${cIdx}`} value={c.name}>
-                                {c.name}
+                                {customHeaders[cIdx]
+                                  ? `${c.name} (${customHeaders[cIdx]})`
+                                  : c.name}
                               </option>
                             ))}
                           </select>
@@ -925,7 +998,9 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
                           >
                             {columns.map((c, cIdx) => (
                               <option key={`${c.name}-${cIdx}`} value={c.name}>
-                                {c.name}
+                                {customHeaders[cIdx]
+                                  ? `${c.name} (${customHeaders[cIdx]})`
+                                  : c.name}
                               </option>
                             ))}
                           </select>
@@ -1126,16 +1201,43 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
 
           {/* Live Preview */}
           <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() => setShowPreview((v) => !v)}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#bcbec4] hover:text-[#dfe1e5] cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5 text-[#6cb6ff]" />
-              <span>
-                Live Preview ({previewRows.length} of {rows.length} rows)
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPreview((v) => !v)}
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#bcbec4] hover:text-[#dfe1e5] cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#6cb6ff]" />
+                <span>
+                  Live Preview ({previewRows.length} of {rows.length} rows)
+                </span>
+              </button>
+
+              {showPreview && columns.length > 0 && (
+                <div className="flex items-center gap-2 text-[11px] text-[#8c919b]">
+                  <span className="flex items-center gap-1">
+                    <Pencil className="w-3 h-3 text-[#6cb6ff]" />
+                    Click any column header to rename
+                  </span>
+                  {renamedCount > 0 && (
+                    <>
+                      <span className="px-1.5 py-0.5 rounded bg-[#3574f0]/20 text-[#6cb6ff] text-[10px]">
+                        {renamedCount} renamed
+                      </span>
+                      <button
+                        type="button"
+                        onClick={resetAllCustomHeaders}
+                        className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1e1f22] border border-[#393b40] hover:border-[#3574f0] text-[#bcbec4] hover:text-[#dfe1e5] cursor-pointer"
+                        title="Restore all original column names"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset names</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
 
             {showPreview && columns.length > 0 && (
               <div className="overflow-x-auto rounded-md border border-[#393b40] bg-white text-slate-900">
@@ -1148,14 +1250,109 @@ export const ExcelExportModal: React.FC<ExcelExportModalProps> = ({
                           : "bg-slate-100 text-slate-800"
                       }
                     >
-                      {columns.map((col, cIdx) => (
-                        <th
-                          key={`${col.name}-${cIdx}`}
-                          className="text-left px-2.5 py-1.5 border-b border-slate-300 font-semibold whitespace-nowrap"
-                        >
-                          {col.name}
-                        </th>
-                      ))}
+                      {columns.map((col, cIdx) => {
+                        const displayName = resolveColumnHeader(
+                          col,
+                          cIdx,
+                          customHeaders
+                        );
+                        const isRenamed = Boolean(customHeaders[cIdx]);
+                        const isEditing = editingColIdx === cIdx;
+
+                        return (
+                          <th
+                            key={`${col.name}-${cIdx}`}
+                            className="text-left px-2 py-1 border-b border-slate-300 font-semibold whitespace-nowrap"
+                          >
+                            {isEditing ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                aria-label={`Edit column header ${col.name}`}
+                                value={editingValue}
+                                placeholder={col.name}
+                                onFocus={(e) => {
+                                  skipBlurCommitRef.current = false;
+                                  e.currentTarget.select();
+                                }}
+                                onChange={(e) => setEditingValue(e.target.value)}
+                                onBlur={() => {
+                                  if (skipBlurCommitRef.current) {
+                                    skipBlurCommitRef.current = false;
+                                    return;
+                                  }
+                                  commitEditingHeader(cIdx, editingValue);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    skipBlurCommitRef.current = true;
+                                    commitEditingHeader(cIdx, editingValue);
+                                  } else if (e.key === "Escape") {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    cancelEditingHeader();
+                                  } else if (e.key === "Tab" && columns.length > 1) {
+                                    e.preventDefault();
+                                    skipBlurCommitRef.current = true;
+                                    const nextHeaders = applyHeaderEdit(
+                                      customHeaders,
+                                      cIdx,
+                                      editingValue
+                                    );
+                                    setCustomHeaders(nextHeaders);
+                                    const nextIdx =
+                                      (cIdx + (e.shiftKey ? -1 : 1) + columns.length) %
+                                      columns.length;
+                                    setEditingColIdx(nextIdx);
+                                    setEditingValue(
+                                      resolveColumnHeader(
+                                        columns[nextIdx],
+                                        nextIdx,
+                                        nextHeaders
+                                      )
+                                    );
+                                  }
+                                }}
+                                className={`w-full min-w-[80px] px-1.5 py-0.5 rounded text-[11px] font-semibold outline-none ring-1 ring-[#3574f0] ${
+                                  includeHeaderStyle
+                                    ? "bg-slate-700 text-white placeholder:text-slate-400"
+                                    : "bg-white text-slate-900 placeholder:text-slate-400"
+                                }`}
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => startEditingHeader(cIdx)}
+                                aria-label={`Rename column ${col.name}`}
+                                title={
+                                  isRenamed
+                                    ? `Original: ${col.name} — Click to rename`
+                                    : "Click to rename column"
+                                }
+                                className={`group w-full flex items-center justify-between gap-1.5 px-0.5 py-0.5 rounded text-left cursor-pointer transition-colors ${
+                                  includeHeaderStyle
+                                    ? "hover:bg-slate-700/80"
+                                    : "hover:bg-slate-200/80"
+                                }`}
+                              >
+                                <span
+                                  className={
+                                    isRenamed
+                                      ? includeHeaderStyle
+                                        ? "text-sky-300"
+                                        : "text-blue-700"
+                                      : undefined
+                                  }
+                                >
+                                  {displayName}
+                                </span>
+                                <Pencil className="w-2.5 h-2.5 shrink-0 opacity-35 group-hover:opacity-100 transition-opacity" />
+                              </button>
+                            )}
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody>

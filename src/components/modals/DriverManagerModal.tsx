@@ -50,7 +50,7 @@ export function DriverManagerModal() {
         </div>
 
         <div className="px-4 py-2 bg-[#1e1e1e] border-b border-[#3c3c3c] text-[11px] text-[#969696]">
-          All database drivers are compiled directly into FerroDB as native Rust
+          All database drivers are compiled directly into FerroLens as native Rust
           crates — no external JARs, JDBC downloads, or JVM required.
         </div>
 

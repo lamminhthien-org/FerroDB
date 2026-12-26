@@ -1,6 +1,6 @@
-# FerroDB
+# FerroLens
 
-A fast, lightweight, native desktop database client built with **Rust**, **Tauri v2**, and **React**.
+A fast, lightweight, native desktop data analytics, visualization, and database workspace built with **Rust**, **Tauri v2**, and **React**.
 
 ## Features
 
@@ -61,9 +61,9 @@ pnpm build:bundle
 
 ## UI Reference & Attribution
 
-FerroDB's workspace layout and user interface workflow are inspired by and reference **[DBeaver Community Edition](https://github.com/dbeaver/dbeaver)** (open source, licensed under the Apache License 2.0).
+FerroLens's workspace layout and user interface workflow are inspired by and reference **[DBeaver Community Edition](https://github.com/dbeaver/dbeaver)** (open source, licensed under the Apache License 2.0).
 
-FerroDB is an independent, clean-room implementation written from scratch in Rust, Tauri, and TypeScript/React. It is **not** affiliated with, endorsed by, or sponsored by DBeaver Corp, and does not include any DBeaver source code, trademarks, or brand assets.
+FerroLens is an independent, clean-room implementation written from scratch in Rust, Tauri, and TypeScript/React. It is **not** affiliated with, endorsed by, or sponsored by DBeaver Corp, and does not include any DBeaver source code, trademarks, or brand assets.
 
 ## License
 

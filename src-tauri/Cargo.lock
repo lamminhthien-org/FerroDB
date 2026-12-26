@@ -1011,8 +1011,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "ferrodb"
-version = "0.1.13"
+name = "ferrolens"
+version = "0.1.14"
 dependencies = [
  "aes-gcm",
  "anyhow",

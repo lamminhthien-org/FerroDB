@@ -557,7 +557,7 @@ export function TopToolbar() {
       {/* About */}
       <button
         onClick={() => setModal("about", true)}
-        title="About FerroDB"
+        title="About FerroLens"
         className="hidden lg:flex p-1.5 rounded hover:bg-[#3e3e42] text-[#cccccc] transition-colors shrink-0"
       >
         <Info className="w-3.5 h-3.5" />
@@ -723,7 +723,7 @@ export function TopToolbar() {
               className="lg:hidden w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-[#094771] text-[#d4d4d4] whitespace-nowrap"
             >
               <Info className="w-3.5 h-3.5 text-[#cccccc] shrink-0" />
-              About FerroDB
+              About FerroLens
             </button>
           </div>
         )}

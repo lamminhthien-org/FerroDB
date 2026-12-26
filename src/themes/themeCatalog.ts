@@ -71,8 +71,8 @@ export const BUILTIN_THEMES: ThemeDefinition[] = [
     },
   },
   {
-    id: "ferrodb-dark",
-    name: "FerroDB Classic",
+    id: "ferrolens-dark",
+    name: "FerroLens Classic",
     subtitle: "Default DBeaver / VS Code dark",
     category: "dark",
     isLight: false,
@@ -918,7 +918,7 @@ export function resolveTheme(
   const all = [...BUILTIN_THEMES, ...customThemes];
   return (
     all.find((t) => t.id === themeId) ??
-    BUILTIN_THEMES.find((t) => t.id === "ferrodb-dark")!
+    BUILTIN_THEMES.find((t) => t.id === "ferrolens-dark")!
   );
 }
 
