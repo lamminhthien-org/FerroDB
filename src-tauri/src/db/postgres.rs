@@ -21,6 +21,8 @@ use sqlx::{Column, PgPool, Row, TypeInfo, ValueRef};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+const MAX_SQL_ROWS: usize = 10_000;
+
 pub struct PostgresAdapter {
     pool: PgPool,
     engine: DbEngine,
@@ -71,6 +73,8 @@ impl PostgresAdapter {
 
         let pool = PgPoolOptions::new()
             .max_connections(5)
+            .idle_timeout(std::time::Duration::from_secs(120))
+            .acquire_timeout(std::time::Duration::from_secs(15))
             .connect_with(opts)
             .await
             .map_err(|e| format!("PostgreSQL/Redshift connection failed: {}", e))?;
@@ -322,16 +326,18 @@ impl DatabaseAdapter for PostgresAdapter {
         .fetch_all(&self.pool)
         .await
         {
+            let mut seen_agg: HashSet<(String, String)> = HashSet::new();
+            let mut seen_fn: HashSet<(String, String)> = HashSet::new();
             for r in fn_rows {
                 let sname: String = r.try_get("nspname").unwrap_or_default();
                 let name: String = r.try_get("proname").unwrap_or_default();
                 let kind: String = r.try_get("prokind").unwrap_or_default();
                 if let Some(group) = schema_map.get_mut(&sname) {
                     if kind == "a" {
-                        if !group.aggregate_functions.contains(&name) {
+                        if seen_agg.insert((sname, name.clone())) {
                             group.aggregate_functions.push(name);
                         }
-                    } else if !group.functions.contains(&name) {
+                    } else if seen_fn.insert((sname, name.clone())) {
                         group.functions.push(name);
                     }
                 }
@@ -1057,10 +1063,15 @@ impl DatabaseAdapter for PostgresAdapter {
         }
 
         if returns_rows {
-            let raw_rows = sqlx::query(trimmed)
+            let mut raw_rows = sqlx::query(trimmed)
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(|e| format!("SQL error: {}", e))?;
+
+            let has_more = raw_rows.len() > MAX_SQL_ROWS;
+            if has_more {
+                raw_rows.truncate(MAX_SQL_ROWS);
+            }
 
             let columns: Vec<QueryColumn> = if let Some(first) = raw_rows.first() {
                 first
@@ -1077,11 +1088,27 @@ impl DatabaseAdapter for PostgresAdapter {
                 Vec::new()
             };
 
-            let rows: Vec<Vec<serde_json::Value>> = raw_rows
-                .iter()
-                .map(|r| (0..r.len()).map(|i| pg_cell_to_json(r, i)).collect())
-                .collect();
-            let row_count = rows.len();
+            let row_count = raw_rows.len();
+            let convert_rows = |raw_rows: Vec<PgRow>| -> Vec<Vec<serde_json::Value>> {
+                let mut rows = Vec::with_capacity(raw_rows.len());
+                for r in raw_rows.into_iter() {
+                    let len = r.len();
+                    let mut row_vals = Vec::with_capacity(len);
+                    for i in 0..len {
+                        row_vals.push(pg_cell_to_json(&r, i));
+                    }
+                    rows.push(row_vals);
+                }
+                rows
+            };
+
+            let rows = if row_count > 500 {
+                tokio::task::spawn_blocking(move || convert_rows(raw_rows))
+                    .await
+                    .map_err(|e| format!("Row conversion task failed: {}", e))?
+            } else {
+                convert_rows(raw_rows)
+            };
 
             Ok(QueryResult {
                 columns,
@@ -1090,7 +1117,7 @@ impl DatabaseAdapter for PostgresAdapter {
                 affected_rows: None,
                 duration_ms: start.elapsed().as_millis() as u64,
                 sql: trimmed.to_string(),
-                has_more: Some(false),
+                has_more: Some(has_more),
                 total_count: None,
             })
         } else {

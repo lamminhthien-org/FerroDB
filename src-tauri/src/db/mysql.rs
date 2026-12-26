@@ -16,6 +16,8 @@ use sqlx::{Column, MySqlPool, Row, TypeInfo, ValueRef};
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+const MAX_SQL_ROWS: usize = 10_000;
+
 pub struct MysqlAdapter {
     pool: MySqlPool,
     database: String,
@@ -42,6 +44,8 @@ impl MysqlAdapter {
 
         let pool = MySqlPoolOptions::new()
             .max_connections(5)
+            .idle_timeout(std::time::Duration::from_secs(120))
+            .acquire_timeout(std::time::Duration::from_secs(15))
             .connect_with(opts)
             .await
             .map_err(|e| format!("MySQL connection failed: {}", e))?;
@@ -604,10 +608,15 @@ impl DatabaseAdapter for MysqlAdapter {
         );
 
         if returns_rows {
-            let raw_rows = sqlx::query(trimmed)
+            let mut raw_rows = sqlx::query(trimmed)
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|e| format!("SQL error: {}", e))?;
+
+            let has_more = raw_rows.len() > MAX_SQL_ROWS;
+            if has_more {
+                raw_rows.truncate(MAX_SQL_ROWS);
+            }
 
             let columns: Vec<QueryColumn> = if let Some(first) = raw_rows.first() {
                 first
@@ -624,11 +633,27 @@ impl DatabaseAdapter for MysqlAdapter {
                 Vec::new()
             };
 
-            let rows: Vec<Vec<serde_json::Value>> = raw_rows
-                .iter()
-                .map(|r| (0..r.len()).map(|i| mysql_cell_to_json(r, i)).collect())
-                .collect();
-            let row_count = rows.len();
+            let row_count = raw_rows.len();
+            let convert_rows = |raw_rows: Vec<MySqlRow>| -> Vec<Vec<serde_json::Value>> {
+                let mut rows = Vec::with_capacity(raw_rows.len());
+                for r in raw_rows.into_iter() {
+                    let len = r.len();
+                    let mut row_vals = Vec::with_capacity(len);
+                    for i in 0..len {
+                        row_vals.push(mysql_cell_to_json(&r, i));
+                    }
+                    rows.push(row_vals);
+                }
+                rows
+            };
+
+            let rows = if row_count > 500 {
+                tokio::task::spawn_blocking(move || convert_rows(raw_rows))
+                    .await
+                    .map_err(|e| format!("Row conversion task failed: {}", e))?
+            } else {
+                convert_rows(raw_rows)
+            };
 
             Ok(QueryResult {
                 columns,
@@ -637,7 +662,7 @@ impl DatabaseAdapter for MysqlAdapter {
                 affected_rows: None,
                 duration_ms: start.elapsed().as_millis() as u64,
                 sql: trimmed.to_string(),
-                has_more: Some(false),
+                has_more: Some(has_more),
                 total_count: None,
             })
         } else {

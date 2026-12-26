@@ -37,8 +37,8 @@ pub fn app_data_dir() -> Result<PathBuf, String> {
     let dir = home.join(".db-client");
     if !dir.exists() {
         fs::create_dir_all(&dir).map_err(|e| format!("Failed to create ~/.db-client: {}", e))?;
+        set_restrictive_dir_permissions(&dir);
     }
-    set_restrictive_dir_permissions(&dir);
     Ok(dir)
 }
 
@@ -121,7 +121,7 @@ pub fn save_history(history: &[QueryHistoryEntry]) -> Result<(), String> {
     } else {
         history
     };
-    let content = serde_json::to_string_pretty(slice)
+    let content = serde_json::to_string(slice)
         .map_err(|e| format!("Failed to serialize history: {}", e))?;
     fs::write(&path, content).map_err(|e| format!("Failed to write history.json: {}", e))
 }

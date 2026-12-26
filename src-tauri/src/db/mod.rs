@@ -214,9 +214,15 @@ pub struct AppState {
     pub history: RwLock<Vec<QueryHistoryEntry>>,
 }
 
+const MAX_HISTORY_ENTRIES: usize = 500;
+
 impl AppState {
     pub fn new() -> Self {
-        let initial_history = storage::load_history().unwrap_or_default();
+        let mut initial_history = storage::load_history().unwrap_or_default();
+        if initial_history.len() > MAX_HISTORY_ENTRIES {
+            let excess = initial_history.len() - MAX_HISTORY_ENTRIES;
+            initial_history.drain(..excess);
+        }
         Self {
             active_connections: RwLock::new(HashMap::new()),
             tx_modes: RwLock::new(HashMap::new()),
@@ -250,9 +256,26 @@ impl AppState {
             rows,
             result,
         };
-        let mut hist = self.history.write().await;
-        hist.push(entry);
-        let _ = storage::save_history(&hist);
+        self.log_queries_batch(vec![entry]).await;
+    }
+
+    pub async fn log_queries_batch(&self, entries: Vec<QueryHistoryEntry>) {
+        if entries.is_empty() {
+            return;
+        }
+        let snapshot = {
+            let mut hist = self.history.write().await;
+            hist.extend(entries);
+            if hist.len() > MAX_HISTORY_ENTRIES {
+                let excess = hist.len() - MAX_HISTORY_ENTRIES;
+                hist.drain(..excess);
+            }
+            hist.clone()
+        };
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = storage::save_history(&snapshot);
+        })
+        .await;
     }
 }
 

@@ -17,6 +17,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+const MAX_SQL_ROWS: usize = 10_000;
+
 pub struct SqliteAdapter {
     conn: Arc<Mutex<Connection>>,
     db_path: String,
@@ -34,6 +36,9 @@ impl SqliteAdapter {
             }
             .map_err(|e| format!("Failed to open SQLite database '{}': {}", path_clone, e))?;
             let _ = c.execute_batch("PRAGMA foreign_keys = ON;");
+            let _ = c.execute_batch("PRAGMA journal_mode = WAL;");
+            let _ = c.execute_batch("PRAGMA synchronous = NORMAL;");
+            let _ = c.execute_batch("PRAGMA temp_store = MEMORY;");
             Ok(c)
         })
         .await
@@ -321,6 +326,82 @@ fn introspect_table(conn: &Connection, table_name: &str) -> Result<TableMetadata
     })
 }
 
+fn get_table_indexes(conn: &Connection, table_name: &str) -> Vec<IndexInfo> {
+    let q_table = quote_ident(table_name, '"');
+    let mut indexes = Vec::new();
+    if let Ok(mut idx_stmt) = conn.prepare(&format!("PRAGMA index_list({})", q_table)) {
+        let idx_list: Vec<(String, bool)> = idx_stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(1)?, row.get::<_, i64>(2)? != 0))
+            })
+            .ok()
+            .map(|rows| rows.flatten().collect())
+            .unwrap_or_default();
+
+        for (idx_name, unique) in idx_list {
+            let mut idx_cols = Vec::new();
+            if let Ok(mut info_stmt) =
+                conn.prepare(&format!("PRAGMA index_info({})", quote_ident(&idx_name, '"')))
+            {
+                if let Ok(rows) = info_stmt.query_map([], |r| r.get::<_, Option<String>>(2)) {
+                    for col in rows.flatten().flatten() {
+                        idx_cols.push(col);
+                    }
+                }
+            }
+            indexes.push(IndexInfo {
+                name: idx_name,
+                table_name: table_name.to_string(),
+                unique,
+                columns: idx_cols,
+            });
+        }
+    }
+    indexes
+}
+
+fn get_table_columns_and_pk(
+    conn: &Connection,
+    table_name: &str,
+) -> (HashSet<String>, HashSet<String>, HashMap<String, String>) {
+    let q_table = quote_ident(table_name, '"');
+    let mut pk_set = HashSet::new();
+    let mut fk_set = HashSet::new();
+    let mut col_type_map = HashMap::new();
+
+    if let Ok(mut col_stmt) = conn.prepare(&format!("PRAGMA table_info({})", q_table)) {
+        if let Ok(rows) = col_stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(5)?,
+            ))
+        }) {
+            for (name, data_type, pk) in rows.flatten() {
+                if pk > 0 {
+                    pk_set.insert(name.clone());
+                }
+                let dt = if data_type.is_empty() {
+                    "ANY".to_string()
+                } else {
+                    data_type
+                };
+                col_type_map.insert(name, dt);
+            }
+        }
+    }
+
+    if let Ok(mut fk_stmt) = conn.prepare(&format!("PRAGMA foreign_key_list({})", q_table)) {
+        if let Ok(rows) = fk_stmt.query_map([], |row| row.get::<_, String>(3)) {
+            for from_col in rows.flatten() {
+                fk_set.insert(from_col);
+            }
+        }
+    }
+
+    (pk_set, fk_set, col_type_map)
+}
+
 #[async_trait]
 impl DatabaseAdapter for SqliteAdapter {
     fn engine(&self) -> DbEngine {
@@ -376,9 +457,7 @@ impl DatabaseAdapter for SqliteAdapter {
 
             let mut indexes = Vec::new();
             for tbl in &tables {
-                if let Ok(meta) = introspect_table(&guard, tbl) {
-                    indexes.extend(meta.indexes);
-                }
+                indexes.extend(get_table_indexes(&guard, tbl));
             }
 
             let mut sequences = Vec::new();
@@ -449,27 +528,7 @@ impl DatabaseAdapter for SqliteAdapter {
 
         tokio::task::spawn_blocking(move || {
             let guard = conn.lock().map_err(|e| format!("Lock poisoned: {}", e))?;
-            let meta = introspect_table(&guard, &tbl).ok();
-            let pk_set: HashSet<String> = meta
-                .as_ref()
-                .map(|m| {
-                    m.columns
-                        .iter()
-                        .filter(|c| c.is_primary_key)
-                        .map(|c| c.name.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let fk_set: HashSet<String> = meta
-                .as_ref()
-                .map(|m| {
-                    m.columns
-                        .iter()
-                        .filter(|c| c.is_foreign_key)
-                        .map(|c| c.name.clone())
-                        .collect()
-                })
-                .unwrap_or_default();
+            let (pk_set, fk_set, col_type_map) = get_table_columns_and_pk(&guard, &tbl);
 
             let mut sql = format!("SELECT * FROM {}", quote_ident(&tbl, '"'));
             if let Some(w) = &where_c {
@@ -485,16 +544,6 @@ impl DatabaseAdapter for SqliteAdapter {
             let mut stmt = guard
                 .prepare(&sql)
                 .map_err(|e| format!("SQL prepare error: {}", e))?;
-
-            let col_type_map: HashMap<String, String> = meta
-                .as_ref()
-                .map(|m| {
-                    m.columns
-                        .iter()
-                        .map(|c| (c.name.clone(), c.data_type.clone()))
-                        .collect()
-                })
-                .unwrap_or_default();
 
             let col_count = stmt.column_count();
             let columns: Vec<QueryColumn> = (0..col_count)
@@ -513,7 +562,7 @@ impl DatabaseAdapter for SqliteAdapter {
                 })
                 .collect();
 
-            let mut rows = Vec::new();
+            let mut rows = Vec::with_capacity(limit.max(1) as usize);
             let mut raw_rows = stmt
                 .query([])
                 .map_err(|e| format!("SQL query error: {}", e))?;
@@ -623,7 +672,7 @@ impl DatabaseAdapter for SqliteAdapter {
                     })
                     .collect();
 
-                let mut rows = Vec::new();
+                let mut rows = Vec::with_capacity(256);
                 let mut raw_rows = stmt.query([]).map_err(|e| format!("SQL error: {}", e))?;
                 while let Some(row) = raw_rows.next().map_err(|e| format!("Row error: {}", e))? {
                     let mut vals = Vec::with_capacity(col_count);
@@ -635,6 +684,13 @@ impl DatabaseAdapter for SqliteAdapter {
                         vals.push(v);
                     }
                     rows.push(vals);
+                    if rows.len() > MAX_SQL_ROWS {
+                        break;
+                    }
+                }
+                let has_more = rows.len() > MAX_SQL_ROWS;
+                if has_more {
+                    rows.truncate(MAX_SQL_ROWS);
                 }
                 let row_count = rows.len();
                 Ok(QueryResult {
@@ -644,7 +700,7 @@ impl DatabaseAdapter for SqliteAdapter {
                     affected_rows: None,
                     duration_ms: start.elapsed().as_millis() as u64,
                     sql: sql_owned,
-                    has_more: Some(false),
+                    has_more: Some(has_more),
                     total_count: None,
                 })
             } else {

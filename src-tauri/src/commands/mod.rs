@@ -360,17 +360,22 @@ pub async fn apply_table_edits(
         .apply_table_edits(&table_name, &edits, &inserts, &deletes)
         .await;
     if let Ok(stmts) = &res {
-        for s in stmts {
-            state
-                .log_query(
-                    &connection_id,
-                    s,
-                    start.elapsed().as_millis() as u64,
-                    1,
-                    "Success".to_string(),
-                )
-                .await;
-        }
+        let duration_ms = start.elapsed().as_millis() as u64;
+        let now = chrono::Utc::now().to_rfc3339();
+        let entries: Vec<QueryHistoryEntry> = stmts
+            .iter()
+            .map(|s| QueryHistoryEntry {
+                id: Uuid::new_v4().to_string(),
+                connection_id: connection_id.clone(),
+                time: now.clone(),
+                query_type: crate::db::detect_query_type(s),
+                sql: s.clone(),
+                duration_ms,
+                rows: 1,
+                result: "Success".to_string(),
+            })
+            .collect();
+        state.log_queries_batch(entries).await;
     }
     res
 }
@@ -911,17 +916,23 @@ pub async fn get_subscription_ddl(
 
 #[tauri::command]
 pub async fn save_tmp_script_file(file_name: String, content: String) -> Result<String, String> {
-    storage::save_tmp_script_file(&file_name, &content)
+    tokio::task::spawn_blocking(move || storage::save_tmp_script_file(&file_name, &content))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
 pub async fn write_script_file(path: String, content: String) -> Result<String, String> {
-    storage::write_script_file(&path, &content)
+    tokio::task::spawn_blocking(move || storage::write_script_file(&path, &content))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
 pub async fn read_script_file(path: String) -> Result<String, String> {
-    storage::read_script_file(&path)
+    tokio::task::spawn_blocking(move || storage::read_script_file(&path))
+        .await
+        .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]

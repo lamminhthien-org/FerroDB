@@ -1,5 +1,27 @@
 # Release Notes
 
+## v0.1.16 (2026-12-26)
+
+### Performance & Backend Optimizations (Low-Spec / 2-Core / 8GB RAM Hardware)
+- **Bounded SQL Execution & Memory Safety (SQLite, PostgreSQL, MySQL)**:
+  - Added a `10,000`-row default safety cap (`MAX_SQL_ROWS`) with `has_more` signaling in `execute_sql` across `sqlite.rs`, `postgres.rs`, and `mysql.rs` to prevent unbounded `fetch_all` memory spikes and WebView IPC freezes on 8GB RAM machines.
+  - Switched PostgreSQL and MySQL row conversion to `.into_iter()` with `Vec::with_capacity` pre-allocation, offloading large row-to-JSON conversions (`> 500` rows) to `tokio::task::spawn_blocking` to prevent Tokio 2-worker executor starvation.
+  - Configured connection pool `idle_timeout(120s)` and `acquire_timeout(15s)` in PostgreSQL and MySQL adapters.
+- **SQLite O(N) Schema Introspection & WAL Mode**:
+  - Enabled `PRAGMA journal_mode = WAL`, `PRAGMA synchronous = NORMAL`, and `PRAGMA temp_store = MEMORY` on SQLite connection startup.
+  - Fixed O(N²) schema introspection in `SqliteAdapter::get_schema_metadata` by collecting table indexes directly via `PRAGMA index_list`/`index_info` instead of scanning all incoming foreign keys per table.
+  - Replaced full `introspect_table` calls in `query_table_data` with a lightweight O(1) `get_table_columns_and_pk` helper.
+  - Replaced O(N²) `Vec::contains` function deduplication in `PostgresAdapter::get_schema_metadata` with `HashSet`.
+- **Async I/O, Query History & Storage**:
+  - Bounded in-memory `AppState::history` to `500` entries, dropped the `RwLock` write guard before disk I/O, switched `save_history` to compact JSON (`serde_json::to_string`), and offloaded disk writes to `tokio::task::spawn_blocking`.
+  - Added `AppState::log_queries_batch` so `apply_table_edits` writes `history.json` once per batch instead of once per edited statement.
+  - Offloaded script file read/write commands (`read_script_file`, `write_script_file`, `save_tmp_script_file`) to `tokio::task::spawn_blocking` and avoided redundant `set_permissions` calls on every `app_data_dir()` access.
+
+### Benchmarks & Testing
+- Added `src-tauri/tests/perf_large_dataset_bench.rs` benchmarking 10k–100k row datasets, IPC JSON serialization, pagination, and 2-worker Tokio runtime starvation.
+- Verified 100k-row `SELECT *` backend + JSON time dropped from `80.32 ms` (44.20 MB IPC payload) to `6.99 ms` (4.40 MB capped payload), and 2-worker concurrent jitter dropped from `16.76 ms` to `2.99 ms`.
+- Verified `cargo test --lib` (11/11 passing) and `cargo test --release --test perf_large_dataset_bench`.
+
 ## v0.1.15 (2026-12-26)
 
 ### Features & Improvements
