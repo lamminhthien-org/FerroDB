@@ -1,3 +1,12 @@
+//! FerroLensDB Tauri backend library crate.
+//!
+//! Organizes the native desktop backend into five focused modules:
+//! - [`commands`]: Tauri IPC command handlers invoked by the React frontend.
+//! - [`db`]: Unified [`db::DatabaseAdapter`] trait and native engine implementations (PostgreSQL/Redshift, MySQL/MariaDB, SQLite).
+//! - [`drivers`]: Built-in native Rust driver catalog with build-time resolved crate versions.
+//! - [`models`]: Shared `serde` DTOs serialized as camelCase JSON across the IPC boundary.
+//! - [`storage`]: Local persistence (`~/.db-client/`) for connections, AES-256-GCM encrypted secrets, history, and SQL script bookmarks.
+
 pub mod commands;
 pub mod db;
 pub mod drivers;

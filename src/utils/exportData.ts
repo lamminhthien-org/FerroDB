@@ -1,3 +1,21 @@
+/**
+ * @module utils/exportData
+ *
+ * Data export engine for **Excel (`.xlsx`)** and standalone **Styled HTML** reports,
+ * powered by a composable **Block Config** conditional highlight rule evaluator.
+ *
+ * Supported highlight block types:
+ * - `condition`: numeric/date/string comparisons (`>`, `>=`, `<`, `<=`, `=`, `!=`, `between`, `contains`, `not_contains`, `starts_with`, `ends_with`)
+ * - `null_check`: `IS NULL` / `IS NOT NULL` checks on a specific column or wildcard (`*`)
+ * - `enum_map`: discrete value-to-color mappings (e.g., status badges, ratings)
+ *
+ * @example
+ * ```ts
+ * const config = createDefaultExportConfig("equity_portfolio");
+ * const html = buildStyledHtmlDocument(columns, rows, config);
+ * const workbookBuffer = await buildExcelWorkbookBuffer(columns, rows, config);
+ * ```
+ */
 import ExcelJS from "exceljs";
 import type { QueryColumn } from "../types";
 

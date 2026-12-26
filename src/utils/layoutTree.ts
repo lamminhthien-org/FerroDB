@@ -1,14 +1,39 @@
+/**
+ * @module utils/layoutTree
+ *
+ * Immutable binary-tree layout engine for drag-and-drop split editor panes.
+ *
+ * The workspace is represented as a recursive {@link LayoutNode}:
+ * - A {@link LeafNode} holds an ordered list of `tabIds` and its `activeTabId`.
+ * - A `SplitNode` divides space horizontally or vertically between `first` and `second`
+ *   children with a clamped `ratio` in `[0.15, 0.85]`.
+ *
+ * All tree operations return a new tree reference only when modified, preserving
+ * structural sharing for React/Zustand selectors.
+ *
+ * @example
+ * ```ts
+ * let tree: LayoutNode = createInitialLayout();
+ * tree = addTabToPane(tree, "pane-main", "tab-1");
+ * tree = addTabToPane(tree, "pane-main", "tab-2");
+ * const { layout, newPaneId } = splitPaneWithTab(tree, "pane-main", "tab-2", "right");
+ * ```
+ */
 import type { DropPosition, LayoutNode, LeafNode, SplitDirection } from "../types";
 
 let nodeCounter = 1;
+
+/** Generates a unique pane identifier for a new {@link LeafNode}. */
 export function createPaneId(): string {
   return `pane-${Date.now()}-${nodeCounter++}`;
 }
 
+/** Generates a unique split container identifier for a new split node. */
 export function createSplitId(): string {
   return `split-${Date.now()}-${nodeCounter++}`;
 }
 
+/** Creates the default single-pane workspace layout (`pane-main`). */
 export function createInitialLayout(): LeafNode {
   return {
     type: "leaf",
@@ -18,6 +43,7 @@ export function createInitialLayout(): LeafNode {
   };
 }
 
+/** Finds a {@link LeafNode} by its `paneId`, or returns `null` if not found. */
 export function findLeaf(node: LayoutNode, paneId: string): LeafNode | null {
   if (node.type === "leaf") {
     return node.id === paneId ? node : null;
@@ -25,6 +51,7 @@ export function findLeaf(node: LayoutNode, paneId: string): LeafNode | null {
   return findLeaf(node.first, paneId) ?? findLeaf(node.second, paneId);
 }
 
+/** Finds the {@link LeafNode} currently hosting `tabId`, or returns `null`. */
 export function findLeafContainingTab(
   node: LayoutNode,
   tabId: string
@@ -38,20 +65,27 @@ export function findLeafContainingTab(
   );
 }
 
+/** Returns the left-most / top-most {@link LeafNode} in the layout tree. */
 export function getFirstLeaf(node: LayoutNode): LeafNode {
   if (node.type === "leaf") return node;
   return getFirstLeaf(node.first);
 }
 
+/** Collects all tab IDs across every pane in depth-first left-to-right order. */
 export function collectAllTabIds(node: LayoutNode): string[] {
   if (node.type === "leaf") return [...node.tabIds];
   return [...collectAllTabIds(node.first), ...collectAllTabIds(node.second)];
 }
 
+/** Returns `true` when the workspace contains at least one active split. */
 export function isSplitLayout(node: LayoutNode): boolean {
   return node.type === "split";
 }
 
+/**
+ * Immutably transforms a single {@link LeafNode} matching `paneId`.
+ * Returns the original `node` reference if `paneId` is not present.
+ */
 export function updateLeaf(
   node: LayoutNode,
   paneId: string,
@@ -66,6 +100,10 @@ export function updateLeaf(
   return { ...node, first, second };
 }
 
+/**
+ * Inserts (or moves) `tabId` into `paneId` and marks it active.
+ * Falls back to the first leaf if `paneId` does not exist.
+ */
 export function addTabToPane(
   node: LayoutNode,
   paneId: string,
@@ -92,6 +130,10 @@ export function addTabToPane(
   });
 }
 
+/**
+ * Removes `tabId` from whichever pane contains it, updating `activeTabId` to a neighbor.
+ * When `pruneEmpty` is `true` (default), empty split branches collapse automatically.
+ */
 export function removeTabFromLayout(
   node: LayoutNode,
   tabId: string,

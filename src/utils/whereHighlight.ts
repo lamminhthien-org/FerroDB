@@ -1,3 +1,19 @@
+/**
+ * @module utils/whereHighlight
+ *
+ * Parses SQL `WHERE` clauses into structured condition predicates and evaluates them
+ * against query result rows to highlight matching cells with distinct accent colors.
+ *
+ * Supports comparison operators (`=`, `!=`, `<>`, `>`, `>=`, `<`, `<=`), `IN (...)`,
+ * `NOT IN (...)`, `BETWEEN ... AND ...`, `LIKE` / `ILIKE` / `NOT LIKE`, and
+ * `IS NULL` / `IS NOT NULL`, as well as nested `AND` / `OR` boolean groups.
+ *
+ * @example
+ * ```ts
+ * const conditions = extractWhereConditions("SELECT * FROM trades WHERE pnl < 0 AND sector = 'Tech'");
+ * const match = evaluateCellWhereHighlight(row, columnIndex, columns, conditions);
+ * ```
+ */
 export interface WhereHighlightColor {
   name: string;
   /** Semi-transparent cell background */

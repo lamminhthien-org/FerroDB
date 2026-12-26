@@ -1,3 +1,19 @@
+/**
+ * @module utils/scriptFiles
+ *
+ * Helpers for naming, opening, importing, and saving `.sql` script files.
+ * Uses Tauri's native OS file dialogs when running inside the desktop shell and
+ * gracefully falls back to browser `<input type="file">` / Blob downloads in web/test environments.
+ *
+ * @example
+ * ```ts
+ * const fileName = buildDefaultScriptFileName({
+ *   host: "localhost",
+ *   databaseName: "analytics",
+ * });
+ * // => "localhost_analytics_2026-12-26_11-00-00.sql"
+ * ```
+ */
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api } from "../api/tauri";
 

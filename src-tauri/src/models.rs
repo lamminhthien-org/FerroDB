@@ -1,3 +1,8 @@
+//! Shared domain models and IPC DTOs for FerroLensDB.
+//!
+//! Every struct uses `#[serde(rename_all = "camelCase")]` so serialized JSON
+//! matches the TypeScript interfaces in `src/types/index.ts`.
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -526,4 +531,41 @@ pub struct ScriptBookmark {
     pub connection_id: String,
     pub database_name: String,
     pub created_at: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serializes_connection_config_with_camel_case_and_omits_none_password() {
+        let cfg = ConnectionConfig {
+            id: "c1".to_string(),
+            name: "Local PG".to_string(),
+            folder: "Local".to_string(),
+            engine: DbEngine::Postgres,
+            driver_id: "postgres".to_string(),
+            host: Some("localhost".to_string()),
+            port: Some(5432),
+            database: "postgres".to_string(),
+            username: Some("postgres".to_string()),
+            password: None,
+            save_password: true,
+            has_password: true,
+            ssl_mode: Some("prefer".to_string()),
+            read_only: Some(false),
+            advanced: Some(AdvancedConfig::default()),
+            driver_properties: None,
+        };
+
+        let json_str = serde_json::to_string(&cfg).expect("serialize");
+        assert!(json_str.contains("\"driverId\":\"postgres\""));
+        assert!(json_str.contains("\"savePassword\":true"));
+        assert!(!json_str.contains("\"password\""));
+
+        let decoded: ConnectionConfig = serde_json::from_str(&json_str).expect("deserialize");
+        assert_eq!(decoded.id, "c1");
+        assert_eq!(decoded.engine, DbEngine::Postgres);
+        assert!(decoded.has_password);
+    }
 }

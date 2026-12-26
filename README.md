@@ -2,6 +2,8 @@
 
 A fast, lightweight, native desktop data analytics, visualization, and database workspace built with **Rust**, **Tauri v2**, and **React**.
 
+- **Architecture & Code Documentation (GitHub Pages)**: [https://lamminhthien-org.github.io/FerroLensDB/](https://lamminhthien-org.github.io/FerroLensDB/)
+
 ## Features
 
 - Multi-engine support: **PostgreSQL**, **MySQL**, and **SQLite**

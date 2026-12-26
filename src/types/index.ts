@@ -1,3 +1,11 @@
+/**
+ * @module types
+ *
+ * Shared TypeScript domain models mirrored with the Rust backend (`src-tauri/src/models.rs`).
+ * All IPC request/response payloads use camelCase JSON serialization (`#[serde(rename_all = "camelCase")]`).
+ */
+
+/** Supported SQL database engine identifiers. */
 export type DbEngine = "postgres" | "mysql" | "sqlite" | "redshift";
 
 export type TransactionMode = "auto" | "manual" | "smart";

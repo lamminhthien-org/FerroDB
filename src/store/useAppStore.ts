@@ -1,3 +1,21 @@
+/**
+ * @module store/useAppStore
+ *
+ * Central Zustand application store for FerroLensDB.
+ *
+ * Manages:
+ * - Saved database connections, connection folders, active connection lifecycle, and cached schema/table metadata
+ * - Open editor tabs (`sql`, `table`, `properties`, `er`, `extensions`, `database`, `role`) and binary-tree split layouts
+ * - Transaction mode (`auto`, `manual`, `smart`) and query execution history
+ * - Persisted user preferences (`localStorage`): theme selection, custom themes, pinned objects, and SQL script bookmarks
+ * - Modal visibility state for wizards, DDL creators, search, and error dialogs
+ *
+ * @example
+ * ```tsx
+ * const activeConnectionId = useAppStore((s) => s.activeConnectionId);
+ * const connect = useAppStore((s) => s.connect);
+ * ```
+ */
 import { create } from "zustand";
 import { api } from "../api/tauri";
 import type { ThemeDefinition } from "../themes/themeCatalog";

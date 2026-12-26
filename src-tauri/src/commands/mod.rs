@@ -1,3 +1,8 @@
+//! Tauri IPC command handlers exposed to the frontend (`src/api/tauri.ts`).
+//!
+//! Commands delegate database operations to the active [`crate::db::DatabaseAdapter`]
+//! stored inside [`crate::db::AppState`] and persist configuration/history via [`crate::storage`].
+
 use crate::db::{create_adapter, AppState};
 use crate::drivers;
 use crate::models::{

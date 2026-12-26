@@ -1,3 +1,8 @@
+//! MySQL and MariaDB [`DatabaseAdapter`] implementation powered by `sqlx`.
+//!
+//! Provides `information_schema` catalog introspection, paginated table querying,
+//! inline cell edits, views/triggers/functions DDL, and plugin/component management.
+
 use crate::db::{build_edit_statements, matches_query, quote_ident, DatabaseAdapter};
 use crate::models::{
     CellEdit, ColumnInfo, ConnectionConfig, CreateFunctionRequest, CreateTriggerRequest,

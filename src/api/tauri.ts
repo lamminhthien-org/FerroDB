@@ -1,3 +1,19 @@
+/**
+ * @module api/tauri
+ *
+ * Typed IPC wrapper around Tauri's `invoke` bridge.
+ * Every method maps 1-to-1 to a `#[tauri::command]` handler registered in
+ * `src-tauri/src/commands/mod.rs` and `src-tauri/src/lib.rs`.
+ *
+ * @example
+ * ```ts
+ * import { api } from "../api/tauri";
+ *
+ * const connections = await api.listConnections();
+ * const schema = await api.connectDb(connections[0].id);
+ * const result = await api.executeSql(connections[0].id, "SELECT 1;");
+ * ```
+ */
 import { invoke } from "@tauri-apps/api/core";
 import type {
   CellEdit,

@@ -1,5 +1,20 @@
+/**
+ * @module themes/externalThemeImporter
+ *
+ * Imports custom UI color themes from either:
+ * 1. Native FerroLensDB `ThemeDefinition` JSON files, or
+ * 2. Standard VS Code Color Theme JSON / JSONC files (with `//`, `/* *\/` comments and trailing commas).
+ *
+ * @example
+ * ```ts
+ * const theme = parseExternalThemeJson(rawJsonText, "My Custom Theme");
+ * // Or fetch directly from a remote GitHub raw URL:
+ * const remote = await fetchExternalThemeFromUrl(ONLINE_THEME_PRESETS[0].url);
+ * ```
+ */
 import type { ThemeDefinition, ThemePalette } from "./themeCatalog";
 
+/** Metadata describing a curated remote theme preset available for one-click import. */
 export interface OnlineThemePreset {
   id: string;
   name: string;

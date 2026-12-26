@@ -1,3 +1,17 @@
+//! AES-256-GCM encrypted local credential store (`~/.db-client/secrets.enc`).
+//!
+//! Passwords are encrypted at rest with a randomly generated 256-bit key stored in
+//! `~/.db-client/.key` (mode `0600` on Unix) and written atomically via temp-file rename.
+//!
+//! # Usage
+//! ```no_run
+//! use ferrolensdb_lib::storage::keychain;
+//!
+//! keychain::set_password("conn-1", "s3cr3t").unwrap();
+//! assert_eq!(keychain::get_password("conn-1").unwrap(), Some("s3cr3t".to_string()));
+//! keychain::delete_password("conn-1").unwrap();
+//! ```
+
 use aes_gcm::{
     aead::{Aead, KeyInit, OsRng},
     AeadCore, Aes256Gcm, Key, Nonce,
@@ -146,4 +160,27 @@ pub fn delete_password(connection_id: &str) -> Result<(), String> {
         write_all_secrets(&map)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypts_reads_and_deletes_password_roundtrip() {
+        let test_id = format!("__unit_test_conn_{}", uuid::Uuid::new_v4());
+        assert_eq!(get_password(&test_id).expect("get missing"), None);
+
+        set_password(&test_id, "s3cr3t!pass").expect("set password");
+        assert_eq!(
+            get_password(&test_id).expect("get stored"),
+            Some("s3cr3t!pass".to_string())
+        );
+
+        delete_password(&test_id).expect("delete password");
+        assert_eq!(get_password(&test_id).expect("get after delete"), None);
+
+        // Deleting again is a no-op
+        delete_password(&test_id).expect("delete missing is ok");
+    }
 }

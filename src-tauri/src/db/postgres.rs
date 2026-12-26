@@ -1,3 +1,9 @@
+//! PostgreSQL and Amazon Redshift [`DatabaseAdapter`] implementation powered by `sqlx`.
+//!
+//! Supports full catalog introspection (schemas, tables, views, materialized views,
+//! triggers, functions, sequences, extensions, roles, tablespaces, publications,
+//! subscriptions, event triggers), inline editing, and administrative DDL generation.
+
 use crate::db::{build_edit_statements, matches_query, quote_ident, DatabaseAdapter};
 use crate::models::{
     CellEdit, ColumnInfo, ConnectionConfig, CreateEventTriggerRequest, CreateFunctionRequest,

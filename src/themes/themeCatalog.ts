@@ -1,3 +1,22 @@
+/**
+ * @module themes/themeCatalog
+ *
+ * Built-in theme catalog and DOM CSS custom-property applicator.
+ *
+ * Themes map semantic tokens (`--db-bg`, `--db-surface`, `--db-accent`, etc.) onto
+ * `document.documentElement` so Tailwind utilities and Monaco/React components
+ * dynamically adapt to dark, light, system, and custom imported themes.
+ *
+ * @example
+ * ```ts
+ * import { applyThemeToDocument, resolveTheme } from "../themes/themeCatalog";
+ *
+ * const active = applyThemeToDocument("ferrolensdb-dark", customThemes);
+ * console.log(active.name, active.isLight);
+ * ```
+ */
+
+/** Semantic CSS color palette applied to `:root` custom properties. */
 export interface ThemePalette {
   bg: string;
   bgInset: string;

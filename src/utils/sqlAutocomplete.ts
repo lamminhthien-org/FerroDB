@@ -1,3 +1,25 @@
+/**
+ * @module utils/sqlAutocomplete
+ *
+ * Context-aware SQL parser and completion engine for Monaco Editor.
+ *
+ * Capabilities:
+ * - Splits multi-statement SQL scripts respecting quotes, comments, and PostgreSQL `$$` dollar-quoted blocks.
+ * - Resolves the active statement at a given cursor offset and extracts `FROM` / `JOIN` table aliases.
+ * - Produces ranked completion items (schemas, tables, views, columns, and SQL keywords)
+ *   tailored to the cursor's syntactic position (`SELECT`, `FROM`, `WHERE`, `alias.col`, etc.).
+ *
+ * @example
+ * ```ts
+ * const suggestions = await buildSqlCompletions({
+ *   fullSql: "SELECT u. FROM users u WHERE u.active = true",
+ *   textBeforeCursor: "SELECT u.",
+ *   cursorOffset: 9,
+ *   schemaMetadata,
+ *   getTableMetadata,
+ * });
+ * ```
+ */
 import type { ColumnInfo, SchemaMetadata, TableMetadata } from "../types";
 
 export const SQL_KEYWORDS = [

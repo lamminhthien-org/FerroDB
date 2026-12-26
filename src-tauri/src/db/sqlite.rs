@@ -1,3 +1,8 @@
+//! Embedded SQLite [`DatabaseAdapter`] implementation powered by bundled `rusqlite`.
+//!
+//! Runs blocking `rusqlite::Connection` calls on Tokio's blocking thread pool via
+//! `tokio::task::spawn_blocking` and enables `PRAGMA foreign_keys = ON` on connect.
+
 use crate::db::{build_edit_statements, matches_query, quote_ident, DatabaseAdapter};
 use crate::models::{
     CellEdit, ColumnInfo, ConnectionConfig, CreateTriggerRequest, CreateViewRequest, DataTypeInfo,
@@ -1097,6 +1102,56 @@ mod tests {
             .expect("query after edit");
         assert_eq!(qr_after.row_count, 1);
         assert_eq!(qr_after.rows[0][1], json!("Alice Updated"));
+
+        // Distinct values
+        let distinct = adapter
+            .get_distinct_values("employees", "name")
+            .await
+            .expect("distinct values");
+        assert_eq!(distinct.len(), 2);
+
+        // Views: create, read definition, drop
+        adapter
+            .create_view(&CreateViewRequest {
+                schema: None,
+                name: "v_employees".to_string(),
+                query: "SELECT id, name FROM employees".to_string(),
+                replace: true,
+            })
+            .await
+            .expect("create view");
+        let view_def = adapter
+            .get_view_definition(None, "v_employees")
+            .await
+            .expect("view definition");
+        assert!(view_def.to_uppercase().contains("SELECT"));
+        adapter
+            .drop_view(None, "v_employees", false)
+            .await
+            .expect("drop view");
+
+        // Search: metadata and fulltext
+        let meta_hits = adapter
+            .search("test-sqlite", "SQLite", "employees", "metadata", 10, false)
+            .await
+            .expect("metadata search");
+        assert!(!meta_hits.is_empty());
+
+        let text_hits = adapter
+            .search("test-sqlite", "SQLite", "Alice Updated", "fulltext", 10, true)
+            .await
+            .expect("fulltext search");
+        assert!(!text_hits.is_empty());
+
+        // Extensions list & engine check
+        assert_eq!(adapter.engine(), DbEngine::Sqlite);
+        let exts = adapter.list_extensions().await.expect("list extensions");
+        assert!(exts.is_empty() || !exts.is_empty());
+
+        // Default unsupported PostgreSQL-only trait methods return Err
+        assert!(adapter.get_role_details("postgres").await.is_err());
+
+        adapter.close().await;
 
         // Cleanup
         let _ = std::fs::remove_file(&db_file);

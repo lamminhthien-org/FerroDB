@@ -1,3 +1,9 @@
+//! Unified database abstraction layer and shared SQL helpers.
+//!
+//! Defines [`DatabaseAdapter`], an async trait implemented by [`postgres::PostgresAdapter`],
+//! [`mysql::MysqlAdapter`], and [`sqlite::SqliteAdapter`], along with [`AppState`] for
+//! managing active connection pools, transaction modes, and query history.
+
 pub mod mysql;
 pub mod postgres;
 pub mod sqlite;
@@ -394,5 +400,106 @@ pub fn matches_query(haystack: &str, query: &str, case_sensitive: bool) -> bool 
         haystack.contains(query)
     } else {
         haystack.to_lowercase().contains(&query.to_lowercase())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn detects_sql_query_types() {
+        assert_eq!(detect_query_type("  select * from users"), "SELECT");
+        assert_eq!(detect_query_type("WITH cte AS (SELECT 1) SELECT * FROM cte"), "SELECT");
+        assert_eq!(detect_query_type("PRAGMA table_info(users)"), "SELECT");
+        assert_eq!(detect_query_type("INSERT INTO t VALUES (1)"), "INSERT");
+        assert_eq!(detect_query_type("UPDATE t SET a = 1"), "UPDATE");
+        assert_eq!(detect_query_type("DELETE FROM t"), "DELETE");
+        assert_eq!(detect_query_type("CREATE TABLE t (id INT)"), "DDL");
+        assert_eq!(detect_query_type("ALTER TABLE t ADD COLUMN x INT"), "DDL");
+        assert_eq!(detect_query_type("DROP VIEW v"), "DDL");
+        assert_eq!(detect_query_type("BEGIN"), "TX");
+        assert_eq!(detect_query_type("COMMIT"), "TX");
+        assert_eq!(detect_query_type("ROLLBACK"), "TX");
+        assert_eq!(detect_query_type("VACUUM"), "VACUUM");
+        assert_eq!(detect_query_type("   "), "SQL");
+    }
+
+    #[test]
+    fn quotes_identifiers_and_formats_sql_literals() {
+        assert_eq!(quote_ident("users", '"'), "\"users\"");
+        assert_eq!(quote_ident("my\"table", '"'), "\"my\"\"table\"");
+        assert_eq!(quote_ident("my`col", '`'), "`my``col`");
+
+        assert_eq!(sql_literal(&json!(null)), "NULL");
+        assert_eq!(sql_literal(&json!(true)), "TRUE");
+        assert_eq!(sql_literal(&json!(false)), "FALSE");
+        assert_eq!(sql_literal(&json!(42.5)), "42.5");
+        assert_eq!(sql_literal(&json!("O'Reilly")), "'O''Reilly'");
+        assert_eq!(sql_literal(&json!({"a": 1})), "'{\"a\":1}'");
+    }
+
+    #[test]
+    fn builds_edit_insert_and_delete_statements_and_validates_primary_keys() {
+        let mut pk = HashMap::new();
+        pk.insert("id".to_string(), json!(1));
+        let mut null_pk = HashMap::new();
+        null_pk.insert("code".to_string(), json!(null));
+
+        let edits = vec![
+            CellEdit {
+                row_primary_key: pk.clone(),
+                column: "name".to_string(),
+                new_value: json!("Alice"),
+            },
+            CellEdit {
+                row_primary_key: null_pk.clone(),
+                column: "name".to_string(),
+                new_value: json!("Bob"),
+            },
+        ];
+
+        let mut ins = HashMap::new();
+        ins.insert("id".to_string(), json!(2));
+        let empty_ins = HashMap::new();
+
+        let stmts = build_edit_statements("users", '"', &edits, &[empty_ins, ins], &[pk, null_pk])
+            .expect("should build statements");
+        assert_eq!(stmts.len(), 5);
+        assert_eq!(
+            stmts[0],
+            "UPDATE \"users\" SET \"name\" = 'Alice' WHERE \"id\" = 1"
+        );
+        assert_eq!(
+            stmts[1],
+            "UPDATE \"users\" SET \"name\" = 'Bob' WHERE \"code\" IS NULL"
+        );
+        assert_eq!(stmts[2], "INSERT INTO \"users\" (\"id\") VALUES (2)");
+        assert_eq!(stmts[3], "DELETE FROM \"users\" WHERE \"id\" = 1");
+        assert_eq!(stmts[4], "DELETE FROM \"users\" WHERE \"code\" IS NULL");
+
+        // Missing primary key for edit or delete returns Err
+        let bad_edit = CellEdit {
+            row_primary_key: HashMap::new(),
+            column: "name".to_string(),
+            new_value: json!("X"),
+        };
+        assert!(build_edit_statements("users", '"', &[bad_edit], &[], &[]).is_err());
+        assert!(build_edit_statements("users", '"', &[], &[], &[HashMap::new()]).is_err());
+    }
+
+    #[test]
+    fn matches_query_respects_case_sensitivity() {
+        assert!(matches_query("Portfolio_Alpha", "alpha", false));
+        assert!(!matches_query("Portfolio_Alpha", "alpha", true));
+        assert!(matches_query("Portfolio_Alpha", "Alpha", true));
+    }
+
+    #[tokio::test]
+    async fn app_state_get_adapter_returns_error_when_not_connected() {
+        let state = AppState::new();
+        let err = state.get_adapter("non-existent-conn").await.err().unwrap();
+        assert!(err.contains("is not connected"));
     }
 }

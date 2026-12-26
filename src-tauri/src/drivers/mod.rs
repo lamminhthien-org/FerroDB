@@ -1,9 +1,22 @@
+//! Built-in native Rust database driver registry.
+//!
+//! Reports all bundled wire-protocol and embedded drivers (`sqlx-postgres`,
+//! `sqlx-mysql`, `rusqlite`) along with crate versions injected at compile time
+//! by `src-tauri/build.rs`.
+
 use crate::models::{DbEngine, DriverInfo, DriverStatus};
 
 const SQLX_POSTGRES_VERSION: &str = env!("FERROLENSDB_SQLX_POSTGRES_VERSION");
 const SQLX_MYSQL_VERSION: &str = env!("FERROLENSDB_SQLX_MYSQL_VERSION");
 const RUSQLITE_VERSION: &str = env!("FERROLENSDB_RUSQLITE_VERSION");
 
+/// Returns metadata for every built-in native Rust database driver.
+///
+/// # Example
+/// ```
+/// let drivers = ferrolensdb_lib::drivers::list_drivers().unwrap();
+/// assert_eq!(drivers.len(), 4);
+/// ```
 pub fn list_drivers() -> Result<Vec<DriverInfo>, String> {
     let sqlite_engine_version = rusqlite::version();
 

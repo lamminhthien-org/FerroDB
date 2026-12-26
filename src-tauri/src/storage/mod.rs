@@ -1,3 +1,13 @@
+//! Local filesystem persistence under `~/.db-client/`.
+//!
+//! Stores:
+//! - `connections.json` (with plaintext passwords scrubbed; secrets live in [`keychain`])
+//! - `history.json` (capped at the latest 500 executed queries)
+//! - `script_bookmarks.json` and `tmp-scripts/*.sql` for saved SQL scripts
+//!
+//! All sensitive files and directories are created with restrictive Unix permissions
+//! (`0o700` for directories, `0o600` for files).
+
 pub mod keychain;
 
 use crate::models::{ConnectionConfig, QueryHistoryEntry, ScriptBookmark};
@@ -198,4 +208,36 @@ pub fn save_script_bookmarks(bookmarks: &[ScriptBookmark]) -> Result<(), String>
     let content = serde_json::to_string_pretty(bookmarks)
         .map_err(|e| format!("Failed to serialize script bookmarks: {}", e))?;
     fs::write(&path, content).map_err(|e| format!("Failed to write script_bookmarks.json: {}", e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_script_filenames_safely() {
+        assert_eq!(sanitize_script_filename("report.sql"), "report.sql");
+        assert_eq!(sanitize_script_filename("my query"), "my_query.sql");
+        assert_eq!(sanitize_script_filename("../../etc/passwd"), "passwd.sql");
+        assert_eq!(sanitize_script_filename("..."), "script.sql");
+        assert_eq!(sanitize_script_filename("REPORT.SQL"), "REPORT.SQL");
+    }
+
+    #[test]
+    fn writes_and_reads_script_files_in_nested_temp_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "ferrolensdb_storage_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let target = dir.join("nested").join("sample.sql");
+        let target_str = target.to_string_lossy().to_string();
+
+        let written = write_script_file(&target_str, "SELECT 42;").expect("write should succeed");
+        assert_eq!(written, target_str);
+
+        let content = read_script_file(&target_str).expect("read should succeed");
+        assert_eq!(content, "SELECT 42;");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
