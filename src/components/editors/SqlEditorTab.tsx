@@ -10,6 +10,8 @@ import {
   Trash2,
   Download,
   FileJson,
+  FileCode,
+  FileSpreadsheet,
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -42,6 +44,8 @@ import type {
 import { useAppStore } from "../../store/useAppStore";
 import { resolveTheme } from "../../themes/themeCatalog";
 import { ChooseDatabaseSchemaModal } from "../modals/ChooseDatabaseSchemaModal";
+import { ExcelExportModal } from "../modals/ExcelExportModal";
+import { exportToHtmlFile } from "../../utils/exportData";
 import {
   buildSqlCompletions,
   resolveActiveSchemaName,
@@ -152,6 +156,7 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
   const [selectionAnchorRow, setSelectionAnchorRow] = useState<number | null>(null);
   const [connMenuOpen, setConnMenuOpen] = useState(false);
   const [chooseDbModalOpen, setChooseDbModalOpen] = useState(false);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
   const [isSwitchingContext, setIsSwitchingContext] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [localSchemaMeta, setLocalSchemaMeta] = useState<SchemaMetadata | null>(
@@ -631,6 +636,17 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
     );
   };
 
+  const handleExportHtml = () => {
+    if (!result) return;
+    const baseTitle = (tab.title || "query").replace(/\.(sql|html|xlsx|csv|json)$/i, "");
+    exportToHtmlFile({
+      fileName: baseTitle,
+      title: baseTitle || "Query Results",
+      columns: result.columns,
+      rows: result.rows,
+    });
+  };
+
   const isHorizontalDock = resultDock === "left" || resultDock === "right";
   const resultsFirst = resultDock === "top" || resultDock === "left";
 
@@ -989,6 +1005,26 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
           >
             <FileJson className="w-3.5 h-3.5" />
             JSON
+          </button>
+          <button
+            type="button"
+            onClick={handleExportHtml}
+            disabled={!result || result.columns.length === 0}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-[#1e1f22] border border-[#393b40] text-[#dfe1e5] hover:border-[#3574f0] disabled:opacity-40 transition-colors"
+            title="Export results to HTML"
+          >
+            <FileCode className="w-3.5 h-3.5 text-sky-400" />
+            HTML
+          </button>
+          <button
+            type="button"
+            onClick={() => setExcelModalOpen(true)}
+            disabled={!result || result.columns.length === 0}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-[#1e1f22] border border-[#393b40] text-[#dfe1e5] hover:border-emerald-400 disabled:opacity-40 transition-colors"
+            title="Export results to Excel (.xlsx) with custom highlight rules"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+            Excel
           </button>
         </div>
       </div>
@@ -1515,6 +1551,17 @@ export const SqlEditorTab: React.FC<SqlEditorTabProps> = ({ tab }) => {
             setSqlTabContext?.(tab.id, nextConnId, nextSchema);
           }}
           onClose={() => setChooseDbModalOpen(false)}
+        />
+      )}
+
+      {/* Excel & Styled HTML Export Modal */}
+      {excelModalOpen && result && (
+        <ExcelExportModal
+          isOpen={excelModalOpen}
+          onClose={() => setExcelModalOpen(false)}
+          defaultName={tab.title || "query"}
+          columns={result.columns}
+          rows={result.rows}
         />
       )}
     </div>

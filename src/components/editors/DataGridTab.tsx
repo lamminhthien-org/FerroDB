@@ -15,6 +15,7 @@ import {
   Copy,
   Download,
   FileCode2,
+  FileSpreadsheet,
   Filter,
   Grid,
   KeyRound,
@@ -40,6 +41,8 @@ import type {
   QueryResult,
   TableMetadata,
 } from "../../types";
+import { ExcelExportModal } from "../modals/ExcelExportModal";
+import { buildHtmlExport } from "../../utils/exportData";
 
 type CellVal = string | number | boolean | null;
 type ViewMode = "grid" | "text" | "record";
@@ -207,14 +210,7 @@ function formatRowsAs(
     return `<?xml version="1.0" encoding="UTF-8"?>\n<${tableName}>\n${rowXml}\n</${tableName}>`;
   }
   // html
-  const ths = colNames.map((c) => `<th>${escXml(c)}</th>`).join("");
-  const trs = rows
-    .map(
-      (r) =>
-        `<tr>${r.map((v) => `<td>${v === null ? "NULL" : escXml(String(v))}</td>`).join("")}</tr>`
-    )
-    .join("\n");
-  return `<table>\n<thead><tr>${ths}</tr></thead>\n<tbody>\n${trs}\n</tbody>\n</table>`;
+  return buildHtmlExport({ title: tableName, columns, rows });
 }
 
 const PREVIEW_SQL_KEYWORDS = new Set([
@@ -353,6 +349,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [autoRefreshSec, setAutoRefreshSec] = useState<number | null>(null);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
 
   const whereInputRef = useRef<HTMLInputElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1850,18 +1847,30 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             <ChevronDown className="w-3 h-3" />
           </button>
           {exportMenuOpen && (
-            <div className="absolute bottom-full right-0 mb-1 w-40 bg-[#2b2d30] border border-[#393b40] rounded shadow-xl py-1 z-50">
+            <div className="absolute bottom-full right-0 mb-1 w-48 bg-[#2b2d30] border border-[#393b40] rounded shadow-xl py-1 z-50">
+              <button
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  setExcelModalOpen(true);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer flex items-center gap-2 font-medium text-emerald-300 hover:text-white"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                <span>Export as Excel (.xlsx)...</span>
+              </button>
+              <div className="my-1 border-t border-[#393b40]" />
               {(
                 [
+                  { fmt: "html", label: "Export as HTML", ext: "html", mime: "text/html;charset=utf-8;" },
                   { fmt: "csv", label: "Export as CSV", ext: "csv", mime: "text/csv" },
                   { fmt: "json", label: "Export as JSON", ext: "json", mime: "application/json" },
                   { fmt: "sql", label: "Export as SQL", ext: "sql", mime: "text/sql" },
-                  { fmt: "html", label: "Export as HTML", ext: "html", mime: "text/html" },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.fmt}
                   onClick={() => {
+                    setExportMenuOpen(false);
                     const out = formatRowsAs(item.fmt, tableName, columns, baseRows);
                     downloadFile(`${tableName}.${item.ext}`, out, item.mime);
                   }}
@@ -2154,12 +2163,12 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
           <div className="my-1 border-t border-[#393b40]" />
           <button
             onClick={() => {
-              const out = formatRowsAs("csv", tableName, columns, baseRows);
-              downloadFile(`${tableName}.csv`, out, "text/csv");
+              setContextMenu(null);
+              setExcelModalOpen(true);
             }}
             className="w-full text-left px-3 py-1.5 hover:bg-[#3574f0] cursor-pointer"
           >
-            Export data
+            Export data (Excel / HTML)...
           </button>
           <button
             onClick={fetchData}
@@ -2377,6 +2386,17 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Excel & Styled HTML Export Modal */}
+      {excelModalOpen && (
+        <ExcelExportModal
+          isOpen={excelModalOpen}
+          onClose={() => setExcelModalOpen(false)}
+          defaultName={tableName}
+          columns={columns}
+          rows={baseRows}
+        />
       )}
     </div>
   );

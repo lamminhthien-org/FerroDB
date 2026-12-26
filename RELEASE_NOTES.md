@@ -1,5 +1,27 @@
 # Release Notes
 
+## v0.1.11 (2026-12-26)
+
+### Features & Improvements
+- **Excel (`.xlsx`) Export with Custom Highlight Block Config (`exceljs`)**:
+  - Added **Export as Excel (`.xlsx`)...** to the Table Data Grid (toolbar dropdown and right-click context menu) and **Excel** button to the SQL Editor results toolbar.
+  - Added the interactive **Excel & Styled HTML Export** modal (`ExcelExportModal`) featuring a visual **Block Config** rule builder:
+    - **Condition Blocks**: Highlight cells or entire rows using numeric, string, or date comparisons (`>`, `>=`, `<`, `<=`, `=`, `!=`, `between`, `contains`, `not_contains`, `starts_with`, `ends_with`, e.g., `age > 7` or `salary > 120000`).
+    - **Null Check Blocks**: Highlight `IS NOT NULL` or `IS NULL` values on a specific column or any column (`*`).
+    - **Enum / Constant Mapping Blocks**: Assign custom fill colors, text colors, and bold/italic formatting to constant or enum values, including a **Detect values** action that auto-populates distinct column values with preset colors.
+    - Supports reordering, toggling, duplicating, deleting blocks, editing/importing reusable **JSON block configs**, Excel sheet options (styled headers, freeze top row, auto-filter, auto-fit column widths, zebra striping), and a real-time **Live Preview**.
+- **Standalone Styled HTML Export**:
+  - Upgraded **Export as HTML** in `DataGridTab` and added an **HTML** export button in `SqlEditorTab` producing a clean, self-contained styled HTML document with escaped values and `NULL` badges.
+  - Added **Export HTML** inside the highlight config modal so users can also export styled HTML with all configured highlight rules applied.
+
+### Bug Fixes & Hardening
+- Sanitized inline CSS colors in HTML export and validated JSON block config imports (`parseHighlightBlocksJson`) to prevent XSS/CSS injection and malformed-config crashes.
+- Hardened Excel worksheet name sanitization (`sanitizeSheetName`) for leading/trailing single quotes and Excel's reserved `"History"` sheet name.
+- Fixed whitespace-to-zero coercion, empty condition target auto-matching, reversed ISO-date `between` bounds, duplicate `JOIN` column name highlighting, JSONB object serialization, and deferred blob URL revocation for WebKit/Tauri macOS download reliability.
+
+### Testing
+- Added `export_excel_and_html.test.tsx` and ran live Docker PostgreSQL 17 & MySQL 8.4 E2E verification across `employees`, `orders`, `products`, `audit_log`, and `v_employee_sales` (45 tests passing across 6 suites).
+
 ## v0.1.10 (2026-12-25)
 
 ### Features & Improvements
