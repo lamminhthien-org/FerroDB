@@ -721,12 +721,14 @@ impl DatabaseAdapter for PostgresAdapter {
         };
 
         let pk_rows = sqlx::query(
-            "SELECT kcu.column_name, tc.constraint_name
-             FROM information_schema.table_constraints tc
-             JOIN information_schema.key_column_usage kcu
-               ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-             WHERE tc.table_schema = $1 AND tc.table_name = $2 AND tc.constraint_type = 'PRIMARY KEY'
-             ORDER BY kcu.ordinal_position",
+            "SELECT a.attname AS column_name, con.conname AS constraint_name
+             FROM pg_catalog.pg_constraint con
+             JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+             JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord) ON true
+             JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+             WHERE con.contype = 'p' AND n.nspname = $1 AND c.relname = $2
+             ORDER BY k.ord",
         )
         .bind(schema_name)
         .bind(bare_table)
@@ -748,13 +750,21 @@ impl DatabaseAdapter for PostgresAdapter {
         }
 
         let fk_rows = sqlx::query(
-            "SELECT tc.constraint_name, kcu.column_name, ccu.table_name AS foreign_table_name, ccu.column_name AS foreign_column_name
-             FROM information_schema.table_constraints AS tc
-             JOIN information_schema.key_column_usage AS kcu
-               ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-             JOIN information_schema.constraint_column_usage AS ccu
-               ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1 AND tc.table_name = $2",
+            "SELECT con.conname AS constraint_name,
+                    a_src.attname AS column_name,
+                    n_tgt.nspname AS foreign_table_schema,
+                    c_tgt.relname AS foreign_table_name,
+                    a_tgt.attname AS foreign_column_name
+             FROM pg_catalog.pg_constraint con
+             JOIN pg_catalog.pg_class c_src ON c_src.oid = con.conrelid
+             JOIN pg_catalog.pg_namespace n_src ON n_src.oid = c_src.relnamespace
+             JOIN pg_catalog.pg_class c_tgt ON c_tgt.oid = con.confrelid
+             JOIN pg_catalog.pg_namespace n_tgt ON n_tgt.oid = c_tgt.relnamespace
+             JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(src_attnum, tgt_attnum, ord) ON true
+             JOIN pg_catalog.pg_attribute a_src ON a_src.attrelid = c_src.oid AND a_src.attnum = k.src_attnum
+             JOIN pg_catalog.pg_attribute a_tgt ON a_tgt.attrelid = c_tgt.oid AND a_tgt.attnum = k.tgt_attnum
+             WHERE con.contype = 'f' AND n_src.nspname = $1 AND c_src.relname = $2
+             ORDER BY con.conname, k.ord",
         )
         .bind(schema_name)
         .bind(bare_table)
@@ -767,7 +777,13 @@ impl DatabaseAdapter for PostgresAdapter {
         for r in fk_rows {
             let cname: String = r.try_get("constraint_name").unwrap_or_default();
             let col: String = r.try_get("column_name").unwrap_or_default();
-            let ref_tbl: String = r.try_get("foreign_table_name").unwrap_or_default();
+            let ref_schema: String = r.try_get("foreign_table_schema").unwrap_or_default();
+            let ref_tbl_bare: String = r.try_get("foreign_table_name").unwrap_or_default();
+            let ref_tbl = if ref_schema.is_empty() || ref_schema == "public" {
+                ref_tbl_bare
+            } else {
+                format!("{}.{}", ref_schema, ref_tbl_bare)
+            };
             let ref_col: String = r.try_get("foreign_column_name").unwrap_or_default();
             fk_set.insert(col.clone());
             let entry = fk_map.entry(cname.clone()).or_insert_with(|| ForeignKeyInfo {
@@ -865,13 +881,21 @@ impl DatabaseAdapter for PostgresAdapter {
 
         // Incoming references (foreign keys referencing this table)
         let ref_rows = sqlx::query(
-            "SELECT tc.constraint_name, tc.table_name AS source_table, kcu.column_name AS source_column, ccu.column_name AS target_column
-             FROM information_schema.table_constraints AS tc
-             JOIN information_schema.key_column_usage AS kcu
-               ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
-             JOIN information_schema.constraint_column_usage AS ccu
-               ON ccu.constraint_name = tc.constraint_name AND ccu.table_schema = tc.table_schema
-             WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = $1 AND ccu.table_name = $2",
+            "SELECT con.conname AS constraint_name,
+                    n_src.nspname AS source_schema,
+                    c_src.relname AS source_table,
+                    a_src.attname AS source_column,
+                    a_tgt.attname AS target_column
+             FROM pg_catalog.pg_constraint con
+             JOIN pg_catalog.pg_class c_src ON c_src.oid = con.conrelid
+             JOIN pg_catalog.pg_namespace n_src ON n_src.oid = c_src.relnamespace
+             JOIN pg_catalog.pg_class c_tgt ON c_tgt.oid = con.confrelid
+             JOIN pg_catalog.pg_namespace n_tgt ON n_tgt.oid = c_tgt.relnamespace
+             JOIN LATERAL unnest(con.conkey, con.confkey) WITH ORDINALITY AS k(src_attnum, tgt_attnum, ord) ON true
+             JOIN pg_catalog.pg_attribute a_src ON a_src.attrelid = c_src.oid AND a_src.attnum = k.src_attnum
+             JOIN pg_catalog.pg_attribute a_tgt ON a_tgt.attrelid = c_tgt.oid AND a_tgt.attnum = k.tgt_attnum
+             WHERE con.contype = 'f' AND n_tgt.nspname = $1 AND c_tgt.relname = $2
+             ORDER BY con.conname, k.ord",
         )
         .bind(schema_name)
         .bind(bare_table)
@@ -882,10 +906,17 @@ impl DatabaseAdapter for PostgresAdapter {
         let mut ref_map: HashMap<String, ForeignKeyInfo> = HashMap::new();
         for r in ref_rows {
             let cname: String = r.try_get("constraint_name").unwrap_or_default();
-            let src_tbl: String = r.try_get("source_table").unwrap_or_default();
+            let src_schema: String = r.try_get("source_schema").unwrap_or_default();
+            let src_tbl_bare: String = r.try_get("source_table").unwrap_or_default();
+            let src_tbl = if src_schema.is_empty() || src_schema == "public" {
+                src_tbl_bare
+            } else {
+                format!("{}.{}", src_schema, src_tbl_bare)
+            };
             let src_col: String = r.try_get("source_column").unwrap_or_default();
             let tgt_col: String = r.try_get("target_column").unwrap_or_default();
-            let entry = ref_map.entry(cname.clone()).or_insert_with(|| ForeignKeyInfo {
+            let map_key = format!("{}:{}", src_tbl, cname);
+            let entry = ref_map.entry(map_key).or_insert_with(|| ForeignKeyInfo {
                 name: cname,
                 columns: Vec::new(),
                 referenced_table: src_tbl,

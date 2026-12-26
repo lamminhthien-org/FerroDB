@@ -1,5 +1,13 @@
 # Release Notes
 
+## v0.1.19 (2026-12-26)
+
+### Bug Fixes
+- **PostgreSQL / AWS RDS ER Diagram Foreign Key Introspection**:
+  - Replaced `information_schema.constraint_column_usage` queries for primary keys, outgoing foreign keys, and incoming references in `src-tauri/src/db/postgres.rs` with `pg_catalog.pg_constraint`, `pg_class`, `pg_namespace`, and `pg_attribute` queries.
+  - Fixes an issue on AWS RDS and non-owner PostgreSQL roles where `information_schema.constraint_column_usage` returned 0 rows, causing the ER Diagram to display only the single selected table instead of its related tables.
+  - Added proper schema qualification for non-`public` cross-schema foreign keys and composite foreign key column ordering via `unnest(con.conkey, con.confkey) WITH ORDINALITY`.
+
 ## v0.1.18 (2026-12-26)
 
 ### Features & Improvements
