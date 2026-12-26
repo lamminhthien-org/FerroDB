@@ -642,6 +642,55 @@ describe("DataGridTab UI E2E", () => {
       });
     }
   });
+
+  it("filters a column by selected cell value and by clipboard value", async () => {
+    const user = userEvent.setup();
+    const readTextMock = vi.fn().mockResolvedValue("alice@example.com");
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: vi.fn().mockResolvedValue(undefined),
+        readText: readTextMock,
+      },
+      configurable: true,
+    });
+    render(
+      <DataGridTab
+        connectionId="conn-1"
+        tableName="users"
+        metadata={sampleTableMetadata}
+      />
+    );
+
+    const bobCell = await screen.findByText("bob@example.com");
+    // Select the cell
+    await user.click(bobCell);
+
+    // Open the email column filter menu
+    const filterButtons = screen.getAllByTitle("Column options");
+    const emailFilterBtn = filterButtons[filterButtons.length - 1];
+    await user.click(emailFilterBtn);
+
+    // Filter by currently selected cell value
+    const cellEqBtn = await screen.findByRole("button", {
+      name: /email = 'bob@example\.com'/i,
+    });
+    await user.click(cellEqBtn);
+
+    const whereInput = screen.getByPlaceholderText(
+      /Enter a SQL expression to filter results/i
+    ) as HTMLInputElement;
+    expect(whereInput.value).toBe(`"email" = 'bob@example.com'`);
+
+    // Re-open the email column filter menu and filter by clipboard value
+    const updatedFilterButtons = screen.getAllByTitle("Column options");
+    await user.click(updatedFilterButtons[updatedFilterButtons.length - 1]);
+    const clipEqBtn = await screen.findByRole("button", {
+      name: /email = 'alice@example\.com'/i,
+    });
+    await user.click(clipEqBtn);
+
+    expect(whereInput.value).toBe(`"email" = 'alice@example.com'`);
+  });
 });
 
 describe("TablePropertiesTab UI E2E", () => {

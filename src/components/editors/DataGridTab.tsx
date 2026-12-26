@@ -173,6 +173,13 @@ function formatCellDisplay(val: CellVal): string {
   return String(val);
 }
 
+function formatFilterPreview(val: CellVal): string {
+  if (val === null || val === undefined) return "NULL";
+  const s = String(val);
+  const truncated = s.length > 20 ? `${s.slice(0, 20)}...` : s;
+  return typeof val === "number" || typeof val === "boolean" ? truncated : `'${truncated}'`;
+}
+
 function downloadFile(filename: string, content: string, mime: string) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -381,6 +388,7 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
   const [activeSubmenu, setActiveSubmenu] = useState<
     "advancedCopy" | "filter" | "edit" | "layout" | null
   >(null);
+  const [clipboardFilterText, setClipboardFilterText] = useState<string | null>(null);
   const [filterModalCol, setFilterModalCol] = useState<string | null>(null);
   const [distinctValues, setDistinctValues] = useState<DistinctValueCount[]>([]);
   const [distinctLoading, setDistinctLoading] = useState(false);
@@ -565,6 +573,32 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
     window.addEventListener("click", closeAll);
     return () => window.removeEventListener("click", closeAll);
   }, []);
+
+  // Read clipboard text when column header menu or cell context menu opens
+  useEffect(() => {
+    if (!headerMenu && !contextMenu) {
+      setClipboardFilterText(null);
+      return;
+    }
+    let cancelled = false;
+    const readClipboard = async () => {
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+          const text = await navigator.clipboard.readText();
+          const normalized = text.replace(/\r?\n$/, "");
+          if (!cancelled) {
+            setClipboardFilterText(normalized.length > 0 ? normalized : null);
+          }
+        }
+      } catch {
+        if (!cancelled) setClipboardFilterText(null);
+      }
+    };
+    readClipboard();
+    return () => {
+      cancelled = true;
+    };
+  }, [headerMenu, contextMenu]);
 
   // Merge columns with metadata PK/FK info
   const columns: QueryColumn[] = useMemo(() => {
@@ -914,6 +948,24 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
         : `"${colName}" ${op} ${sqlLiteral(val)}`;
     setWhereInput(expr);
     setAppliedWhere(expr);
+  };
+
+  const applyClipboardFilter = async (
+    colName: string,
+    op: "=" | "<>" | ">" | "<" | "LIKE"
+  ) => {
+    let val = clipboardFilterText;
+    if (val === null && typeof navigator !== "undefined" && navigator.clipboard?.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        const normalized = text.replace(/\r?\n$/, "");
+        val = normalized.length > 0 ? normalized : null;
+      } catch {
+        val = null;
+      }
+    }
+    if (val === null) return;
+    applyQuickFilter(colName, op, val);
   };
 
   const handleSortClick = (colName: string) => {
@@ -2052,18 +2104,58 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
           >
             Filter by value
           </button>
-          <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-[#8c919b]">
-            Cell value
+          <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-[#8c919b] flex items-center justify-between gap-2">
+            <span>Cell value</span>
+            {!selectedCell && <span className="normal-case text-[9px] text-[#6c7079]">none</span>}
           </div>
-          {(["=", "<>", ">", "<", "LIKE"] as const).map((op) => (
-            <button
-              key={op}
-              onClick={() => applyQuickFilter(headerMenu.colName, op)}
-              className="w-full text-left pl-5 pr-3 py-1 hover:bg-[#3574f0] cursor-pointer font-mono truncate"
-            >
-              {headerMenu.colName} {op} ...
-            </button>
-          ))}
+          {(["=", "<>", ">", "<", "LIKE"] as const).map((op) => {
+            const isNullVal = selectedCell !== null && selectedValue === null;
+            const disabled = !selectedCell || (isNullVal && op !== "=" && op !== "<>");
+            const label = !selectedCell
+              ? `${headerMenu.colName} ${op} ...`
+              : isNullVal
+              ? op === "="
+                ? `${headerMenu.colName} IS NULL`
+                : op === "<>"
+                ? `${headerMenu.colName} IS NOT NULL`
+                : `${headerMenu.colName} ${op} NULL`
+              : `${headerMenu.colName} ${op} ${formatFilterPreview(selectedValue)}`;
+            return (
+              <button
+                key={`cell-${op}`}
+                disabled={disabled}
+                onClick={() => applyQuickFilter(headerMenu.colName, op, selectedValue)}
+                className="w-full text-left pl-5 pr-3 py-1 hover:bg-[#3574f0] disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer font-mono truncate"
+                title={label}
+              >
+                {label}
+              </button>
+            );
+          })}
+          <div className="my-1 border-t border-[#393b40]" />
+          <div className="px-3 py-1 text-[10px] uppercase tracking-wider text-[#8c919b] flex items-center justify-between gap-2">
+            <span>Clipboard</span>
+            {clipboardFilterText === null && (
+              <span className="normal-case text-[9px] text-[#6c7079]">empty</span>
+            )}
+          </div>
+          {(["=", "<>", ">", "<", "LIKE"] as const).map((op) => {
+            const disabled = clipboardFilterText === null;
+            const label = disabled
+              ? `${headerMenu.colName} ${op} ...`
+              : `${headerMenu.colName} ${op} ${formatFilterPreview(clipboardFilterText)}`;
+            return (
+              <button
+                key={`clip-${op}`}
+                disabled={disabled}
+                onClick={() => applyClipboardFilter(headerMenu.colName, op)}
+                className="w-full text-left pl-5 pr-3 py-1 hover:bg-[#3574f0] disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer font-mono truncate"
+                title={label}
+              >
+                {label}
+              </button>
+            );
+          })}
           <button
             onClick={() => {
               setShowFilterPanel(true);
@@ -2184,6 +2276,26 @@ export const DataGridTab: React.FC<DataGridTabProps> = ({
                     className="w-full text-left px-3 py-1 hover:bg-[#3574f0] cursor-pointer font-mono"
                   >
                     Cell value {op}
+                  </button>
+                ))}
+                <div className="my-1 border-t border-[#393b40]" />
+                {(["=", "<>", ">", "<", "LIKE"] as const).map((op) => (
+                  <button
+                    key={`ctx-clip-${op}`}
+                    disabled={clipboardFilterText === null}
+                    onClick={() => {
+                      const col = columns[contextMenu.colIndex];
+                      if (!col) return;
+                      applyClipboardFilter(col.name, op);
+                    }}
+                    className="w-full text-left px-3 py-1 hover:bg-[#3574f0] disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer font-mono truncate"
+                    title={
+                      clipboardFilterText !== null
+                        ? `Clipboard ${op} ${formatFilterPreview(clipboardFilterText)}`
+                        : "Clipboard is empty"
+                    }
+                  >
+                    Clipboard {op}
                   </button>
                 ))}
                 <div className="my-1 border-t border-[#393b40]" />
