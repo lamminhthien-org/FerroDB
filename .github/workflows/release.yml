@@ -156,22 +156,35 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          {
-            if [ -f RELEASE_NOTES.md ]; then
-              cat RELEASE_NOTES.md
-              echo ""
-              echo "---"
-              echo ""
-            fi
-            cat << 'EOF'
-          See the assets below to download and install this version.
-
-          ### Choosing the right build for your machine
-
-          - **amd64 (x64)** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).
-          - **arm64** — For **MacBook / Mac with Apple Silicon (M1 to M4+)**, **Windows on ARM (Snapdragon or MediaTek chipsets)**, and **Linux ARM64**.
-          EOF
-          } > release-body.md
+          node -e "
+            const fs = require('fs');
+            const tag = process.env.GITHUB_REF_NAME || '';
+            const repo = process.env.GITHUB_REPOSITORY || '';
+            let section = '';
+            if (fs.existsSync('RELEASE_NOTES.md')) {
+              const content = fs.readFileSync('RELEASE_NOTES.md', 'utf8').replace(/\r\n/g, '\n');
+              const sections = content.split(/(?=^## )/m).filter(s => s.startsWith('## '));
+              const matched = sections.find(s => s.startsWith('## ' + tag + ' ') || s.startsWith('## ' + tag + '\n'));
+              section = (matched || sections[0] || '').trim();
+            }
+            const parts = [];
+            if (section) {
+              parts.push(section);
+              if (repo && tag) {
+                parts.push('Full changelog: [RELEASE_NOTES.md](https://github.com/' + repo + '/blob/' + tag + '/RELEASE_NOTES.md)');
+              }
+              parts.push('---');
+            }
+            parts.push([
+              'See the assets below to download and install this version.',
+              '',
+              '### Choosing the right build for your machine',
+              '',
+              '- **amd64 (x64)** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).',
+              '- **arm64** — For **MacBook / Mac with Apple Silicon (M1 to M4+)**, **Windows on ARM (Snapdragon or MediaTek chipsets)**, and **Linux ARM64**.',
+            ].join('\n'));
+            fs.writeFileSync('release-body.md', parts.join('\n\n') + '\n');
+          "
 
       - name: Upload release assets
         if: startsWith(github.ref, 'refs/tags/v')
@@ -220,7 +233,14 @@ jobs:
               process.exit(0);
             }
             const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            const notes = fs.existsSync('RELEASE_NOTES.md') ? fs.readFileSync('RELEASE_NOTES.md', 'utf8').trim() : '';
+            const tag = process.env.GITHUB_REF_NAME || ('v' + pkg.version);
+            let notes = '';
+            if (fs.existsSync('RELEASE_NOTES.md')) {
+              const content = fs.readFileSync('RELEASE_NOTES.md', 'utf8').replace(/\r\n/g, '\n');
+              const sections = content.split(/(?=^## )/m).filter(s => s.startsWith('## '));
+              const matched = sections.find(s => s.startsWith('## ' + tag + ' ') || s.startsWith('## ' + tag + '\n'));
+              notes = (matched || sections[0] || '').trim();
+            }
             const platforms = {};
             for (const f of files) {
               const item = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
