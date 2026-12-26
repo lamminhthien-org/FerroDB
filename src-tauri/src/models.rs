@@ -21,9 +21,7 @@ pub enum TransactionMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DriverStatus {
-    Installed,
-    UpdateAvailable,
-    NotDownloaded,
+    BuiltIn,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -340,11 +338,9 @@ pub struct DriverInfo {
     pub engine: DbEngine,
     pub category: String,
     pub description: String,
-    pub installed_version: Option<String>,
-    pub latest_version: String,
+    pub crate_name: String,
+    pub version: String,
     pub status: DriverStatus,
-    pub download_url: String,
-    pub local_path: Option<String>,
     pub default_port: Option<u16>,
     pub built_in_native: bool,
 }

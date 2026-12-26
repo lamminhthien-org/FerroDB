@@ -492,16 +492,6 @@ pub async fn list_drivers() -> Result<Vec<DriverInfo>, String> {
 }
 
 #[tauri::command]
-pub async fn check_driver_updates() -> Result<Vec<DriverInfo>, String> {
-    drivers::check_driver_updates()
-}
-
-#[tauri::command]
-pub async fn download_or_update_driver(driver_id: String) -> Result<DriverInfo, String> {
-    drivers::download_or_update_driver(&driver_id).await
-}
-
-#[tauri::command]
 pub async fn search_database(
     state: State<'_, AppState>,
     connection_ids: Vec<String>,

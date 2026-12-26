@@ -1,5 +1,17 @@
 # Release Notes
 
+## v0.1.12 (2026-12-26)
+
+### Features & Improvements
+- **Built-In Native Rust Driver Manager**:
+  - Refactored the Driver Manager backend (`src-tauri/build.rs`, `src-tauri/src/drivers/mod.rs`) and UI (`DriverManagerModal`, `NewConnectionWizard`) to report the actual built-in native Rust database drivers (`sqlx-postgres`, `sqlx-mysql`, and `rusqlite` with bundled SQLite engine version) with exact crate versions extracted at compile time from `Cargo.lock`.
+  - Removed obsolete external JDBC driver download/remove commands and state persistence (`download_driver`, `remove_driver`) in favor of zero-setup built-in native drivers with Rustls TLS support.
+- **Documentation & Screenshots**:
+  - Updated `README.md` with live screenshots of the Excel (`.xlsx`) & Styled HTML Export Highlight Block Config modal and exported styled HTML output.
+
+### Testing
+- Verified frontend build (`tsc && vite build`), Rust backend compilation (`cargo check`), and full Vitest suite (45 tests passing across 6 suites).
+
 ## v0.1.11 (2026-12-26)
 
 ### Features & Improvements

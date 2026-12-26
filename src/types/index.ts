@@ -341,11 +341,9 @@ export interface DriverInfo {
   engine: DbEngine;
   category: string;
   description: string;
-  installedVersion?: string | null;
-  latestVersion: string;
-  status: "installed" | "update_available" | "not_downloaded";
-  downloadUrl: string;
-  localPath?: string | null;
+  crateName: string;
+  version: string;
+  status: "built_in";
   defaultPort?: number | null;
   builtInNative: boolean;
 }

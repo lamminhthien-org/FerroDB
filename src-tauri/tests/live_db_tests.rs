@@ -571,23 +571,18 @@ async fn test_live_mysql_adapter() {
 #[tokio::test]
 async fn test_driver_manager() {
     let list = drivers::list_drivers().expect("list_drivers failed");
-    assert!(list.len() >= 4, "Expected at least 4 drivers in catalog");
-    assert!(list.iter().any(|d| d.id == "postgresql"));
+    assert_eq!(list.len(), 4, "Expected 4 built-in native Rust drivers");
+    assert!(list.iter().any(|d| d.id == "postgres"));
     assert!(list.iter().any(|d| d.id == "mysql"));
     assert!(list.iter().any(|d| d.id == "sqlite"));
+    assert!(list.iter().any(|d| d.id == "redshift"));
 
-    let checked = drivers::check_driver_updates().expect("check_driver_updates failed");
-    assert_eq!(checked.len(), list.len());
-
-    let updated = drivers::download_or_update_driver("redshift")
-        .await
-        .expect("download_or_update_driver(redshift) failed");
-    assert_eq!(updated.id, "redshift");
-    assert_eq!(updated.status, DriverStatus::Installed);
-    assert_eq!(
-        updated.installed_version.as_deref(),
-        Some(updated.latest_version.as_str())
-    );
-    assert!(updated.local_path.is_some());
+    for drv in &list {
+        assert!(drv.built_in_native);
+        assert_eq!(drv.status, DriverStatus::BuiltIn);
+        assert!(!drv.crate_name.is_empty());
+        assert!(!drv.version.is_empty());
+        assert_ne!(drv.version, "unknown");
+    }
     println!("Driver manager tests PASSED!");
 }

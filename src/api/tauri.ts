@@ -108,11 +108,8 @@ export const api = {
   dropExtension: (connectionId: string, name: string) =>
     invoke<string>("drop_extension", { connectionId, name }),
 
-  // Driver Manager (Download / Update)
+  // Built-in Native Rust Drivers
   listDrivers: () => invoke<DriverInfo[]>("list_drivers"),
-  checkDriverUpdates: () => invoke<DriverInfo[]>("check_driver_updates"),
-  downloadOrUpdateDriver: (driverId: string) =>
-    invoke<DriverInfo>("download_or_update_driver", { driverId }),
 
   // Search
   searchDatabase: (params: {

@@ -1,14 +1,5 @@
 import { useState, useEffect } from "react";
-import {
-  X,
-  HardDriveDownload,
-  RefreshCw,
-  Download,
-  CheckCircle2,
-  ArrowUpCircle,
-  Loader2,
-  Database,
-} from "lucide-react";
+import { X, Cpu, CheckCircle2, Loader2, Database } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useAppStore } from "../../store/useAppStore";
 import type { DriverInfo } from "../../types";
@@ -17,54 +8,27 @@ export function DriverManagerModal() {
   const setModal = useAppStore((s) => s.setModal);
   const [drivers, setDrivers] = useState<DriverInfo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [checking, setChecking] = useState(false);
-  const [busyDriverId, setBusyDriverId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
+  useEffect(() => {
+    let active = true;
     setLoading(true);
     setError(null);
-    try {
-      const list = await api.listDrivers();
-      setDrivers(list);
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    load();
+    api
+      .listDrivers()
+      .then((list) => {
+        if (active) setDrivers(list);
+      })
+      .catch((err) => {
+        if (active) setError(String(err));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
-
-  const handleCheckUpdates = async () => {
-    setChecking(true);
-    setError(null);
-    try {
-      const updated = await api.checkDriverUpdates();
-      setDrivers(updated);
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const handleDownloadOrUpdate = async (driverId: string) => {
-    setBusyDriverId(driverId);
-    setError(null);
-    try {
-      const updated = await api.downloadOrUpdateDriver(driverId);
-      setDrivers((prev) =>
-        prev.map((d) => (d.id === updated.id ? updated : d))
-      );
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setBusyDriverId(null);
-    }
-  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -72,29 +36,22 @@ export function DriverManagerModal() {
         {/* Header */}
         <div className="h-11 px-4 bg-[#2d2d30] border-b border-[#3c3c3c] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <HardDriveDownload className="w-4 h-4 text-sky-400" />
+            <Cpu className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm text-white">
-              Driver Manager
+              Native Rust Drivers
             </span>
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              disabled={checking}
-              onClick={handleCheckUpdates}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#333337] hover:bg-[#3e3e42] border border-[#454545] text-xs text-[#d4d4d4]"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${checking ? "animate-spin" : ""}`}
-              />
-              Check for Updates
-            </button>
-            <button
-              onClick={() => setModal("driverManager", false)}
-              className="p-1 rounded hover:bg-[#3e3e42] text-[#969696] hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            onClick={() => setModal("driverManager", false)}
+            className="p-1 rounded hover:bg-[#3e3e42] text-[#969696] hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="px-4 py-2 bg-[#1e1e1e] border-b border-[#3c3c3c] text-[11px] text-[#969696]">
+          All database drivers are compiled directly into FerroDB as native Rust
+          crates — no external JARs, JDBC downloads, or JVM required.
         </div>
 
         {error && (
@@ -115,77 +72,48 @@ export function DriverManagerModal() {
               <thead>
                 <tr className="border-b border-[#3c3c3c] text-[#969696]">
                   <th className="py-2 px-2 font-medium">Driver</th>
-                  <th className="py-2 px-2 font-medium">Installed</th>
-                  <th className="py-2 px-2 font-medium">Latest</th>
-                  <th className="py-2 px-2 font-medium">Status</th>
-                  <th className="py-2 px-2 font-medium text-right">Action</th>
+                  <th className="py-2 px-2 font-medium">Rust Crate</th>
+                  <th className="py-2 px-2 font-medium">Version</th>
+                  <th className="py-2 px-2 font-medium">Default Port</th>
+                  <th className="py-2 px-2 font-medium text-right">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {drivers.map((drv) => {
-                  const isBusy = busyDriverId === drv.id;
-                  return (
-                    <tr
-                      key={drv.id}
-                      className="border-b border-[#2d2d2d] hover:bg-[#2a2d2e]"
-                    >
-                      <td className="py-2.5 px-2">
-                        <div className="flex items-center gap-2">
-                          <Database className="w-4 h-4 text-sky-400 shrink-0" />
-                          <div>
-                            <div className="font-medium text-white">
-                              {drv.name}
-                            </div>
-                            <div className="text-[11px] text-[#858585]">
-                              {drv.description}
-                            </div>
+                {drivers.map((drv) => (
+                  <tr
+                    key={drv.id}
+                    className="border-b border-[#2d2d2d] hover:bg-[#2a2d2e]"
+                  >
+                    <td className="py-2.5 px-2">
+                      <div className="flex items-center gap-2">
+                        <Database className="w-4 h-4 text-sky-400 shrink-0" />
+                        <div>
+                          <div className="font-medium text-white">
+                            {drv.name}
+                          </div>
+                          <div className="text-[11px] text-[#858585]">
+                            {drv.description}
                           </div>
                         </div>
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-[#cccccc]">
-                        {drv.installedVersion ?? "—"}
-                      </td>
-                      <td className="py-2.5 px-2 font-mono text-[#cccccc]">
-                        {drv.latestVersion}
-                      </td>
-                      <td className="py-2.5 px-2">
-                        {drv.status === "installed" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px]">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Up to date
-                          </span>
-                        ) : drv.status === "update_available" ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px]">
-                            <ArrowUpCircle className="w-3 h-3" />
-                            Update available
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-500/20 text-zinc-300 border border-zinc-500/30 text-[11px]">
-                            Not downloaded
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-2 text-right">
-                        <button
-                          disabled={isBusy}
-                          onClick={() => handleDownloadOrUpdate(drv.id)}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#007acc] hover:bg-[#1f8ad2] disabled:opacity-50 text-white text-[11px]"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Download className="w-3 h-3" />
-                          )}
-                          {drv.status === "not_downloaded"
-                            ? "Download"
-                            : drv.status === "update_available"
-                            ? "Update"
-                            : "Re-download"}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-sky-300">
+                      {drv.crateName}
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-[#cccccc]">
+                      {drv.version}
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-[#969696]">
+                      {drv.defaultPort ?? "File / Embedded"}
+                    </td>
+                    <td className="py-2.5 px-2 text-right">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px]">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Built-in Native
+                      </span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           )}

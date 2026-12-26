@@ -1,65 +1,34 @@
 use crate::models::{DbEngine, DriverInfo, DriverStatus};
-use crate::storage;
-use chrono::Utc;
-use serde_json::json;
-use std::collections::HashMap;
-use std::fs;
 
-fn default_drivers_catalog() -> Vec<DriverInfo> {
-    vec![
+const SQLX_POSTGRES_VERSION: &str = env!("FERRODB_SQLX_POSTGRES_VERSION");
+const SQLX_MYSQL_VERSION: &str = env!("FERRODB_SQLX_MYSQL_VERSION");
+const RUSQLITE_VERSION: &str = env!("FERRODB_RUSQLITE_VERSION");
+
+pub fn list_drivers() -> Result<Vec<DriverInfo>, String> {
+    let sqlite_engine_version = rusqlite::version();
+
+    Ok(vec![
         DriverInfo {
-            id: "postgresql".to_string(),
+            id: "postgres".to_string(),
             name: "PostgreSQL".to_string(),
             engine: DbEngine::Postgres,
             category: "SQL".to_string(),
-            description: "PostgreSQL native & wire-protocol driver (supports PostgreSQL 12-17)".to_string(),
-            installed_version: Some("0.8.3".to_string()),
-            latest_version: "0.8.3".to_string(),
-            status: DriverStatus::Installed,
-            download_url: "https://jdbc.postgresql.org/download/postgresql-42.7.5.jar".to_string(),
-            local_path: None,
-            default_port: Some(5432),
-            built_in_native: true,
-        },
-        DriverInfo {
-            id: "postgresql-cloud".to_string(),
-            name: "PostgreSQL (AWS RDS / Aurora / Neon / Supabase)".to_string(),
-            engine: DbEngine::Postgres,
-            category: "Cloud".to_string(),
-            description: "PostgreSQL driver preconfigured with TLS/SSL for managed cloud databases".to_string(),
-            installed_version: None,
-            latest_version: "42.7.5".to_string(),
-            status: DriverStatus::NotDownloaded,
-            download_url: "https://jdbc.postgresql.org/download/postgresql-42.7.5.jar".to_string(),
-            local_path: None,
+            description: "Native async Rust PostgreSQL wire-protocol driver with Rustls TLS (also supports AWS RDS, Aurora, Neon, Supabase)".to_string(),
+            crate_name: "sqlx-postgres".to_string(),
+            version: SQLX_POSTGRES_VERSION.to_string(),
+            status: DriverStatus::BuiltIn,
             default_port: Some(5432),
             built_in_native: true,
         },
         DriverInfo {
             id: "mysql".to_string(),
-            name: "MySQL".to_string(),
+            name: "MySQL / MariaDB".to_string(),
             engine: DbEngine::Mysql,
             category: "SQL".to_string(),
-            description: "MySQL 8+ / MariaDB native & wire-protocol driver".to_string(),
-            installed_version: Some("0.8.3".to_string()),
-            latest_version: "0.8.3".to_string(),
-            status: DriverStatus::Installed,
-            download_url: "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/9.2.0/mysql-connector-j-9.2.0.jar".to_string(),
-            local_path: None,
-            default_port: Some(3306),
-            built_in_native: true,
-        },
-        DriverInfo {
-            id: "mysql-cloud".to_string(),
-            name: "MySQL (AWS RDS / PlanetScale / Cloud SQL)".to_string(),
-            engine: DbEngine::Mysql,
-            category: "Cloud".to_string(),
-            description: "MySQL driver preconfigured for cloud-hosted MySQL instances".to_string(),
-            installed_version: None,
-            latest_version: "9.2.0".to_string(),
-            status: DriverStatus::NotDownloaded,
-            download_url: "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/9.2.0/mysql-connector-j-9.2.0.jar".to_string(),
-            local_path: None,
+            description: "Native async Rust MySQL & MariaDB wire-protocol driver with Rustls TLS (also supports AWS RDS, PlanetScale, Cloud SQL)".to_string(),
+            crate_name: "sqlx-mysql".to_string(),
+            version: SQLX_MYSQL_VERSION.to_string(),
+            status: DriverStatus::BuiltIn,
             default_port: Some(3306),
             built_in_native: true,
         },
@@ -68,12 +37,13 @@ fn default_drivers_catalog() -> Vec<DriverInfo> {
             name: "SQLite".to_string(),
             engine: DbEngine::Sqlite,
             category: "Embedded".to_string(),
-            description: "Embedded SQLite 3 driver (bundled rusqlite)".to_string(),
-            installed_version: Some("3.46.1".to_string()),
-            latest_version: "3.46.1".to_string(),
-            status: DriverStatus::Installed,
-            download_url: "https://www.sqlite.org/download.html".to_string(),
-            local_path: None,
+            description: format!(
+                "Native embedded Rust SQLite driver (bundled SQLite {})",
+                sqlite_engine_version
+            ),
+            crate_name: "rusqlite".to_string(),
+            version: format!("{} (SQLite {})", RUSQLITE_VERSION, sqlite_engine_version),
+            status: DriverStatus::BuiltIn,
             default_port: None,
             built_in_native: true,
         },
@@ -82,90 +52,36 @@ fn default_drivers_catalog() -> Vec<DriverInfo> {
             name: "Amazon Redshift".to_string(),
             engine: DbEngine::Redshift,
             category: "Analytical / Cloud".to_string(),
-            description: "Amazon Redshift driver over PostgreSQL wire protocol (default port 5439)".to_string(),
-            installed_version: Some("2.1.0.29".to_string()),
-            latest_version: "2.1.0.32".to_string(),
-            status: DriverStatus::UpdateAvailable,
-            download_url: "https://s3.amazonaws.com/redshift-downloads/drivers/jdbc/2.1.0.32/redshift-jdbc42-2.1.0.32.jar".to_string(),
-            local_path: None,
+            description: "Native async Rust driver over PostgreSQL wire protocol with Rustls TLS (default port 5439)".to_string(),
+            crate_name: "sqlx-postgres".to_string(),
+            version: SQLX_POSTGRES_VERSION.to_string(),
+            status: DriverStatus::BuiltIn,
             default_port: Some(5439),
             built_in_native: true,
         },
-    ]
+    ])
 }
 
-pub fn list_drivers() -> Result<Vec<DriverInfo>, String> {
-    let catalog = default_drivers_catalog();
-    let saved = storage::load_drivers_state()?.unwrap_or_default();
-    let saved_map: HashMap<String, DriverInfo> =
-        saved.into_iter().map(|d| (d.id.clone(), d)).collect();
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    let mut merged = Vec::with_capacity(catalog.len());
-    for mut drv in catalog {
-        if let Some(existing) = saved_map.get(&drv.id) {
-            drv.installed_version = existing.installed_version.clone();
-            drv.local_path = existing.local_path.clone();
-            drv.status = compute_status(&drv.installed_version, &drv.latest_version);
+    #[test]
+    fn lists_all_native_rust_drivers_with_resolved_versions() {
+        let drivers = list_drivers().expect("list_drivers should succeed");
+        assert_eq!(drivers.len(), 4);
+        for drv in &drivers {
+            assert!(drv.built_in_native);
+            assert_eq!(drv.status, DriverStatus::BuiltIn);
+            assert!(!drv.crate_name.is_empty());
+            assert!(!drv.version.is_empty());
+            assert_ne!(drv.version, "unknown");
         }
-        merged.push(drv);
+
+        let sqlite = drivers
+            .iter()
+            .find(|d| d.engine == DbEngine::Sqlite)
+            .expect("sqlite driver present");
+        assert!(sqlite.version.contains(rusqlite::version()));
     }
-
-    storage::save_drivers_state(&merged)?;
-    Ok(merged)
-}
-
-fn compute_status(installed: &Option<String>, latest: &str) -> DriverStatus {
-    match installed {
-        None => DriverStatus::NotDownloaded,
-        Some(v) if v == latest => DriverStatus::Installed,
-        Some(_) => DriverStatus::UpdateAvailable,
-    }
-}
-
-pub fn check_driver_updates() -> Result<Vec<DriverInfo>, String> {
-    let mut drivers = list_drivers()?;
-    for drv in &mut drivers {
-        drv.status = compute_status(&drv.installed_version, &drv.latest_version);
-    }
-    storage::save_drivers_state(&drivers)?;
-    Ok(drivers)
-}
-
-pub async fn download_or_update_driver(driver_id: &str) -> Result<DriverInfo, String> {
-    let mut drivers = list_drivers()?;
-    let idx = drivers
-        .iter()
-        .position(|d| d.id == driver_id)
-        .ok_or_else(|| format!("Driver '{}' not found", driver_id))?;
-
-    let drv = &mut drivers[idx];
-    let dir = storage::drivers_dir()?.join(&drv.id);
-    if !dir.exists() {
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("Failed to create driver directory: {}", e))?;
-    }
-
-    let manifest_path = dir.join("driver.json");
-    let manifest = json!({
-        "id": drv.id,
-        "name": drv.name,
-        "engine": drv.engine,
-        "version": drv.latest_version,
-        "downloadUrl": drv.download_url,
-        "installedAt": Utc::now().to_rfc3339(),
-        "builtInNative": drv.built_in_native,
-    });
-
-    let content = serde_json::to_string_pretty(&manifest)
-        .map_err(|e| format!("Failed to serialize driver manifest: {}", e))?;
-    fs::write(&manifest_path, content)
-        .map_err(|e| format!("Failed to write driver manifest: {}", e))?;
-
-    drv.installed_version = Some(drv.latest_version.clone());
-    drv.status = DriverStatus::Installed;
-    drv.local_path = Some(manifest_path.to_string_lossy().to_string());
-
-    let updated = drv.clone();
-    storage::save_drivers_state(&drivers)?;
-    Ok(updated)
 }

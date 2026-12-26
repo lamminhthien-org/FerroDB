@@ -475,10 +475,14 @@ export function NewConnectionWizard() {
                         engine: selectedEngine,
                         category: "SQL",
                         description: "Built-in native Rust driver",
-                        installedVersion: "1.0.0",
-                        latestVersion: "1.0.0",
-                        status: "installed" as const,
-                        downloadUrl: "",
+                        crateName:
+                          selectedEngine === "sqlite"
+                            ? "rusqlite"
+                            : selectedEngine === "mysql"
+                            ? "sqlx-mysql"
+                            : "sqlx-postgres",
+                        version: "built-in",
+                        status: "built_in" as const,
                         builtInNative: true,
                       },
                     ]
@@ -501,8 +505,8 @@ export function NewConnectionWizard() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                        {drv.installedVersion ?? drv.latestVersion}
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        {drv.crateName} {drv.version}
                       </span>
                     </div>
                   </div>

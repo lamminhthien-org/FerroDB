@@ -114,8 +114,6 @@ pub fn run() {
             commands::update_extension,
             commands::drop_extension,
             commands::list_drivers,
-            commands::check_driver_updates,
-            commands::download_or_update_driver,
             commands::search_database,
             commands::get_role_details,
             commands::create_role,

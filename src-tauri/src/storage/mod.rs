@@ -1,6 +1,6 @@
 pub mod keychain;
 
-use crate::models::{ConnectionConfig, DriverInfo, QueryHistoryEntry, ScriptBookmark};
+use crate::models::{ConnectionConfig, QueryHistoryEntry, ScriptBookmark};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -32,25 +32,12 @@ pub fn app_data_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-pub fn drivers_dir() -> Result<PathBuf, String> {
-    let dir = app_data_dir()?.join("drivers");
-    if !dir.exists() {
-        fs::create_dir_all(&dir)
-            .map_err(|e| format!("Failed to create ~/.db-client/drivers: {}", e))?;
-    }
-    Ok(dir)
-}
-
 fn connections_file() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("connections.json"))
 }
 
 fn history_file() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("history.json"))
-}
-
-fn drivers_file() -> Result<PathBuf, String> {
-    Ok(app_data_dir()?.join("drivers.json"))
 }
 
 pub fn load_connections() -> Result<Vec<ConnectionConfig>, String> {
@@ -127,28 +114,6 @@ pub fn save_history(history: &[QueryHistoryEntry]) -> Result<(), String> {
     let content = serde_json::to_string_pretty(slice)
         .map_err(|e| format!("Failed to serialize history: {}", e))?;
     fs::write(&path, content).map_err(|e| format!("Failed to write history.json: {}", e))
-}
-
-pub fn load_drivers_state() -> Result<Option<Vec<DriverInfo>>, String> {
-    let path = drivers_file()?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let content =
-        fs::read_to_string(&path).map_err(|e| format!("Failed to read drivers.json: {}", e))?;
-    if content.trim().is_empty() {
-        return Ok(None);
-    }
-    let parsed: Vec<DriverInfo> = serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse drivers.json: {}", e))?;
-    Ok(Some(parsed))
-}
-
-pub fn save_drivers_state(drivers: &[DriverInfo]) -> Result<(), String> {
-    let path = drivers_file()?;
-    let content = serde_json::to_string_pretty(drivers)
-        .map_err(|e| format!("Failed to serialize drivers: {}", e))?;
-    fs::write(&path, content).map_err(|e| format!("Failed to write drivers.json: {}", e))
 }
 
 pub fn tmp_scripts_dir() -> Result<PathBuf, String> {
